@@ -45,3 +45,21 @@ Kept: The 5-part test suite structure and `assertProblemDetails` helper checking
 Changed: Added explicit precedence tests sending requests that simultaneously violate multiple rules (e.g., missing token + bad UUID + `page=0`) to prove the server halts at the exact step dictated by the contract.
 Rejected: Mocking the route handler or bypassing authentication middleware in pagination tests; every test goes through the full HTTP injection pipeline with 4 distinct test principals (`taClassA`, `taClassB`, `student`, `admin`).
 By hand: Executed the deliberate contract break in commit `9a7f156` on PR #2 (changing `DEFAULT_PAGE_SIZE` from `20` to `21` in `src/app.ts` without touching tests or contract) to confirm CI failed red (`run 42947353221`), then restored `20` to turn CI green.
+
+## 2026-11-28 — SQLite WAL store, job queue, and separate worker (PA#3)
+
+Tool: Antigravity (Gemini)
+Asked for: Implement the SQLite WAL schema, job queue, separate worker loop (`src/worker.ts`), and queue tests covering worker restart and idempotent evaluation (`test/queue.test.ts`).
+Kept: Normalized SQLite schema (`src/db/schema.ts`), transactional evaluation/publish storage, `requeueRunningJobs()` on worker startup, and deterministic `processNextJob()` tests.
+Changed: Tightened `startWorkerLoop` stop checks (`isStopping`) and stub parameters to pass ESLint `strictTypeChecked`, and added Node 24 `process.loadEnvFile` support with empty-string fallback protection in `src/config/env.ts` and `src/worker.ts` after verifying that blank keys in `.env` evaluate to `''` instead of falling back to defaults.
+Rejected: Running judge/checker evaluation synchronously inside the HTTP request handler; kept a separate `judge_jobs` table and standalone worker process so worker restarts judge each submission exactly once.
+By hand: Wrote `claimNextQueuedJob()` in `src/db/sqlite-store.ts` using `BEGIN IMMEDIATE` to atomically claim queued jobs and transition submission status inside one transaction.
+
+## 2026-11-28 — Layered REST API, FAQ enforcement, and React + Vite SPA (PA#3)
+
+Tool: Antigravity (Gemini)
+Asked for: Refactor the backend into layered routes/controllers/services, add `seed-accounts` CLI and E2E API tests (`test/e2e-flow.test.ts`), and build a modular React + TypeScript + Vite SPA under `web/`.
+Kept: Layered Fastify routes/controllers/services preserving the PA#2 `GET /labs/:labId/review-queue` contract, RFC 9457 error handling, student privacy rules (`FAQ-02`, `FAQ-06`, `FAQ-08`, `FAQ-09`, `FAQ-11`, `FAQ-12`), static asset traversal hardening (`test/ui.test.ts`), and Vite build into `dist/public`.
+Changed: Pinned `vite@^6` and `@vitejs/plugin-react@^4.3.4` after an initial `ERESOLVE` peer conflict with `vitest@3.2.7`; converted controller handlers to arrow properties to satisfy `@typescript-eslint/unbound-method`; added an inline SVG favicon in `web/index.html` and reset the editor textarea on lab switch in `web/src/pages/StudentLabPage.tsx` after headless Playwright caught a `/favicon.ico` 404 console error and stale code state; enriched `GET /labs` with `className` and TA-only `pendingReviewCount` (omitted for students per `FAQ-08`).
+Rejected: Two earlier UI approaches — (1) serving the entire frontend from a single inline HTML/JS file, replaced with a modular React + TypeScript + Vite SPA separated into `pages/`, `components/`, `services/`, and `context/`; (2) exposing raw 36-character UUIDs across cards/dropdowns and an "Open Lab by UUID" sidebar input, replaced with instant search-by-lab-name, compact `#xxxxxxxx` submission tags, and a `Copy Link` button for direct URL testing. Also deferred soft-delete and post-open lab editing (`FAQ-07`) out of PA#3 scope.
+By hand: Directed the architecture split, UI redesign direction, and scope boundaries; verified all 6 role journeys, zero visible UUIDs, and zero console/page errors via Playwright and `npm test` (38/38 passing).

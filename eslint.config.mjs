@@ -11,7 +11,8 @@ export default tseslint.config(
       'eval/dev-set/**',
       'eval/custom-cases/**',
       'eval/runs/**',
-      'test/sandbox/attacks/**'
+      'test/sandbox/attacks/**',
+      'web/**'
     ]
   },
   js.configs.recommended,
