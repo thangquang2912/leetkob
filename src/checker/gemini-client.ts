@@ -20,11 +20,21 @@ export const GEMINI_25_FLASH_LITE_PRICING: GeminiPricing = {
   inputPerMTok: 0.1,
   outputPerMTok: 0.4
 };
+export const GEMINI_31_FLASH_LITE_PRICING: GeminiPricing = {
+  inputPerMTok: 0.25,
+  outputPerMTok: 1.5
+};
+export const GEMINI_35_FLASH_LITE_PRICING: GeminiPricing = {
+  inputPerMTok: 0.3,
+  outputPerMTok: 2.5
+};
 
-/** Known list price for a model; unknown models are priced as gemini-2.5-flash (an upper bound). */
+/** Known list prices; unknown models use the 3.5 Flash-Lite estimate until configured otherwise. */
 export function pricingForModel(model: string): GeminiPricing {
   if (model.startsWith('gemini-2.5-flash-lite')) return GEMINI_25_FLASH_LITE_PRICING;
-  return GEMINI_25_FLASH_PRICING;
+  if (model.startsWith('gemini-2.5-flash')) return GEMINI_25_FLASH_PRICING;
+  if (model.startsWith('gemini-3.1-flash-lite')) return GEMINI_31_FLASH_LITE_PRICING;
+  return GEMINI_35_FLASH_LITE_PRICING;
 }
 
 export interface GeminiClientOptions {
@@ -107,7 +117,7 @@ export function estimateCostUsd(
 
 export function createGeminiClient(options: GeminiClientOptions): ModelClient {
   if (options.apiKey.trim() === '') throw new Error('GEMINI_API_KEY is empty');
-  const model = options.model ?? 'gemini-2.5-flash';
+  const model = options.model ?? 'gemini-3.1-flash-lite';
   const baseUrl = (options.baseUrl ?? 'https://generativelanguage.googleapis.com').replace(
     /\/+$/,
     ''
