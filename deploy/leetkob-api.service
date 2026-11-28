@@ -10,6 +10,7 @@ Group=leetkob
 WorkingDirectory=/opt/leetkob/app
 EnvironmentFile=/etc/leetkob/api.env
 Environment=PATH=/opt/leetkob/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=+/bin/bash /opt/leetkob/app/deploy/prepare-db.sh
 ExecStart=/opt/leetkob/node/bin/node dist/server.js
 Restart=on-failure
 RestartSec=3

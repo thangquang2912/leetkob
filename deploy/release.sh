@@ -49,7 +49,22 @@ docker build -f sandbox/Dockerfile -t leetkob-sandbox:pa3 .
 npm run test:sandbox
 docker build -f Dockerfile.checker -t leetkob-checker:pa3 .
 
-systemctl enable --now leetkob-api.service leetkob-worker.service
+systemctl enable leetkob-api.service leetkob-worker.service
+systemctl start leetkob-api.service
+api_ready=0
+for ((attempt = 1; attempt <= 30; attempt++)); do
+  if curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1; then
+    api_ready=1
+    break
+  fi
+  sleep 1
+done
+if (( api_ready == 0 )); then
+  systemctl status leetkob-api.service --no-pager >&2 || true
+  echo 'API did not become healthy within 30 seconds.' >&2
+  exit 1
+fi
+systemctl start leetkob-worker.service
 systemctl is-active --quiet leetkob-api.service
 systemctl is-active --quiet leetkob-worker.service
 curl -fsS http://127.0.0.1:3000/health
