@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import type {
   ConstraintDecider,
   ConstraintVerdictKind,
-  ConstraintVerdictResult,
-  EvidenceLine,
   JudgeVerdict,
   LabConstraintSpec,
   LlmCallLogRecord,
@@ -24,405 +22,37 @@ import type {
   ReviewStatus,
   UserRole
 } from '../types.js';
+import {
+  mapJudgeJobRow,
+  optNum,
+  optStr,
+  parseEvidenceJson,
+  parseStringArrayJson,
+  reqNum,
+  reqStr
+} from './row-helpers.js';
+import { SCHEMA_SQL } from './schema.js';
+import type {
+  ClassRecord,
+  CreateClassInput,
+  CreateLabInput,
+  CreateUserInput,
+  EnqueueSubmissionInput,
+  EnqueueSubmissionOutput,
+  JudgeJobRecord,
+  LabDetailRecord,
+  ReviewQueueDetailRecord,
+  SaveAcceptedEvaluationInput,
+  SaveJudgeOnlyInput,
+  StoredConstraintVerdict,
+  SubmissionRecord,
+  SubmissionStatus,
+  TaReviewDecisionInput,
+  TaVerdictChoice,
+  UserRecord
+} from './types.js';
 
-export type SubmissionStatus = 'queued' | 'judging' | 'judged' | 'error';
-export type JudgeJobStatus = 'queued' | 'running' | 'done' | 'failed';
-export type TaVerdictChoice = 'pass' | 'violation';
-
-export interface UserRecord {
-  readonly userId: string;
-  readonly username: string;
-  readonly passwordHash: string;
-  readonly role: UserRole;
-  readonly displayName: string;
-  readonly createdAt: string;
-}
-
-export interface ClassRecord {
-  readonly classId: string;
-  readonly name: string;
-  readonly inviteCode: string | null;
-  readonly createdAt: string;
-}
-
-export interface LabDetailRecord extends LabRecord {
-  readonly statement: string;
-  readonly deadline: string | null;
-  readonly cpuTimeLimitMs: number;
-  readonly memoryLimitMb: number;
-  readonly publishedAt: string | null;
-  readonly createdBy: string;
-  readonly createdAt: string;
-  readonly tests: readonly SandboxTestCase[];
-  readonly constraints: readonly LabConstraintSpec[];
-}
-
-export interface SubmissionRecord {
-  readonly submissionId: string;
-  readonly labId: string;
-  readonly studentId: string;
-  readonly sourceCode: string;
-  readonly status: SubmissionStatus;
-  readonly judgeVerdict: JudgeVerdict | null;
-  readonly compileOutput: string | null;
-  readonly submittedAt: string;
-  readonly judgedAt: string | null;
-  readonly testResults: readonly SandboxTestResult[];
-}
-
-export interface JudgeJobRecord {
-  readonly jobId: string;
-  readonly submissionId: string;
-  readonly status: JudgeJobStatus;
-  readonly workerId: string | null;
-  readonly attempts: number;
-  readonly errorMessage: string | null;
-  readonly createdAt: string;
-  readonly startedAt: string | null;
-  readonly finishedAt: string | null;
-}
-
-export interface StoredConstraintVerdict {
-  readonly submissionId: string;
-  readonly constraintId: string;
-  readonly verdict: ConstraintVerdictKind;
-  readonly evidence: readonly EvidenceLine[];
-  readonly deduction: number;
-  readonly decidedBy: ConstraintDecider;
-  readonly unsureReason: UnsureReason | null;
-  readonly reason: string | null;
-  readonly updatedAt: string;
-}
-
-export interface ReviewQueueDetailRecord {
-  readonly reviewId: string;
-  readonly labId: string;
-  readonly submissionId: string;
-  readonly studentId: string;
-  readonly studentUsername: string;
-  readonly constraintId: string;
-  readonly constraintText: string;
-  readonly verdict: ConstraintVerdictKind;
-  readonly evidence: readonly EvidenceLine[];
-  readonly deduction: number;
-  readonly decidedBy: ConstraintDecider;
-  readonly unsureReason: UnsureReason | null;
-  readonly modelReason: string | null;
-  readonly reason: ReviewReason;
-  readonly status: ReviewStatus;
-  readonly taVerdict: TaVerdictChoice | null;
-  readonly taEvidence: readonly EvidenceLine[] | null;
-  readonly taNote: string | null;
-  readonly sourceCode: string;
-  readonly queuedAt: string;
-  readonly reviewedBy: string | null;
-  readonly reviewedAt: string | null;
-}
-
-export interface CreateUserInput {
-  readonly userId?: string;
-  readonly username: string;
-  readonly passwordHash: string;
-  readonly role: UserRole;
-  readonly displayName: string;
-}
-
-export interface CreateClassInput {
-  readonly classId?: string;
-  readonly name: string;
-  readonly inviteCode?: string | null;
-}
-
-export interface CreateLabInput {
-  readonly labId?: string;
-  readonly classId: string;
-  readonly title: string;
-  readonly statement: string;
-  readonly deadline?: string | null;
-  readonly cpuTimeLimitMs?: number;
-  readonly memoryLimitMb?: number;
-  readonly createdBy: string;
-  readonly tests: readonly SandboxTestCase[];
-  readonly constraints: readonly LabConstraintSpec[];
-}
-
-export interface EnqueueSubmissionInput {
-  readonly submissionId?: string;
-  readonly jobId?: string;
-  readonly labId: string;
-  readonly studentId: string;
-  readonly sourceCode: string;
-}
-
-export interface EnqueueSubmissionOutput {
-  readonly submissionId: string;
-  readonly jobId: string;
-  readonly status: 'queued';
-  readonly submittedAt: string;
-}
-
-export interface SaveJudgeOnlyInput {
-  readonly jobId: string;
-  readonly submissionId: string;
-  readonly judgeVerdict: Exclude<JudgeVerdict, 'AC'>;
-  readonly compileOutput?: string;
-  readonly testResults: readonly SandboxTestResult[];
-}
-
-export interface AcceptedReviewEntryInput {
-  readonly constraintId: string;
-  readonly reason: ReviewReason;
-}
-
-export interface SaveAcceptedEvaluationInput {
-  readonly jobId: string;
-  readonly labId: string;
-  readonly submissionId: string;
-  readonly testResults: readonly SandboxTestResult[];
-  readonly verdicts: readonly ConstraintVerdictResult[];
-  readonly reviewEntries: readonly AcceptedReviewEntryInput[];
-  readonly callLogs: readonly LlmCallLogRecord[];
-}
-
-export interface TaReviewDecisionInput {
-  readonly labId: string;
-  readonly reviewId: string;
-  readonly actorId: string;
-  readonly verdict: TaVerdictChoice;
-  readonly evidence: readonly EvidenceLine[];
-  readonly note?: string | null;
-}
-
-type DbRow = Record<string, SQLOutputValue>;
-
-function reqStr(val: SQLOutputValue | undefined, field: string): string {
-  if (typeof val !== 'string') {
-    throw new Error(`Expected string for column '${field}'`);
-  }
-  return val;
-}
-
-function optStr(val: SQLOutputValue | undefined): string | null {
-  if (val === undefined || val === null) {
-    return null;
-  }
-  if (typeof val !== 'string') {
-    throw new Error('Expected string or null column value');
-  }
-  return val;
-}
-
-function reqNum(val: SQLOutputValue | undefined, field: string): number {
-  if (typeof val !== 'number') {
-    throw new Error(`Expected number for column '${field}'`);
-  }
-  return val;
-}
-
-function optNum(val: SQLOutputValue | undefined): number | null {
-  if (val === undefined || val === null) {
-    return null;
-  }
-  if (typeof val !== 'number') {
-    throw new Error('Expected number or null column value');
-  }
-  return val;
-}
-
-function parseEvidenceJson(raw: string): EvidenceLine[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) {
-    throw new Error('Invalid evidence JSON array');
-  }
-  const out: EvidenceLine[] = [];
-  for (const item of parsed) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-      throw new Error('Invalid evidence item');
-    }
-    const obj = item as Record<string, unknown>;
-    if (typeof obj['line'] !== 'number' || typeof obj['text'] !== 'string') {
-      throw new Error('Invalid evidence entry shape');
-    }
-    out.push({ line: obj['line'], text: obj['text'] });
-  }
-  return out;
-}
-
-function parseStringArrayJson(raw: string): string[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed) || !parsed.every((v) => typeof v === 'string')) {
-    throw new Error('Invalid string array JSON');
-  }
-  return parsed;
-}
-
-function mapJudgeJobRow(row: DbRow): JudgeJobRecord {
-  return {
-    jobId: reqStr(row['job_id'], 'job_id'),
-    submissionId: reqStr(row['submission_id'], 'submission_id'),
-    status: reqStr(row['status'], 'status') as JudgeJobStatus,
-    workerId: optStr(row['worker_id']),
-    attempts: reqNum(row['attempts'], 'attempts'),
-    errorMessage: optStr(row['error_message']),
-    createdAt: reqStr(row['created_at'], 'created_at'),
-    startedAt: optStr(row['started_at']),
-    finishedAt: optStr(row['finished_at'])
-  };
-}
-
-const SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS users (
-  user_id TEXT PRIMARY KEY,
-  username TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('admin', 'ta', 'student')),
-  display_name TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-  token TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL,
-  expires_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS classes (
-  class_id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  invite_code TEXT UNIQUE,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS class_members (
-  class_id TEXT NOT NULL REFERENCES classes(class_id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK(role IN ('ta', 'student')),
-  PRIMARY KEY (class_id, user_id)
-);
-
-CREATE TABLE IF NOT EXISTS labs (
-  lab_id TEXT PRIMARY KEY,
-  class_id TEXT NOT NULL REFERENCES classes(class_id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  statement TEXT NOT NULL,
-  deadline TEXT,
-  cpu_time_limit_ms INTEGER NOT NULL DEFAULT 1000,
-  memory_limit_mb INTEGER NOT NULL DEFAULT 256,
-  published_at TEXT,
-  created_by TEXT NOT NULL REFERENCES users(user_id),
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS lab_tests (
-  test_id TEXT PRIMARY KEY,
-  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
-  test_index INTEGER NOT NULL,
-  input_text TEXT NOT NULL,
-  expected_output TEXT NOT NULL,
-  UNIQUE (lab_id, test_index)
-);
-
-CREATE TABLE IF NOT EXISTS lab_constraints (
-  constraint_id TEXT NOT NULL,
-  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
-  text TEXT NOT NULL,
-  deduction REAL NOT NULL,
-  sort_order INTEGER NOT NULL,
-  PRIMARY KEY (lab_id, constraint_id)
-);
-
-CREATE TABLE IF NOT EXISTS submissions (
-  submission_id TEXT PRIMARY KEY,
-  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
-  student_id TEXT NOT NULL REFERENCES users(user_id),
-  source_code TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('queued', 'judging', 'judged', 'error')),
-  judge_verdict TEXT,
-  compile_output TEXT,
-  submitted_at TEXT NOT NULL,
-  judged_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS submission_test_results (
-  submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
-  test_index INTEGER NOT NULL,
-  verdict TEXT NOT NULL,
-  time_ms INTEGER NOT NULL,
-  memory_kb INTEGER,
-  PRIMARY KEY (submission_id, test_index)
-);
-
-CREATE TABLE IF NOT EXISTS judge_jobs (
-  job_id TEXT PRIMARY KEY,
-  submission_id TEXT NOT NULL UNIQUE REFERENCES submissions(submission_id) ON DELETE CASCADE,
-  status TEXT NOT NULL CHECK(status IN ('queued', 'running', 'done', 'failed')),
-  worker_id TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  error_message TEXT,
-  created_at TEXT NOT NULL,
-  started_at TEXT,
-  finished_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS constraint_verdicts (
-  submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
-  constraint_id TEXT NOT NULL,
-  verdict TEXT NOT NULL CHECK(verdict IN ('pass', 'violation', 'unsure')),
-  evidence_json TEXT NOT NULL,
-  deduction REAL NOT NULL,
-  decided_by TEXT NOT NULL CHECK(decided_by IN ('hard_rule', 'model', 'limit')),
-  unsure_reason TEXT,
-  reason TEXT,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (submission_id, constraint_id)
-);
-
-CREATE TABLE IF NOT EXISTS review_queue (
-  review_id TEXT PRIMARY KEY,
-  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
-  submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
-  constraint_id TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK(reason IN ('violation', 'unsure', 'sampled_pass')),
-  status TEXT NOT NULL CHECK(status IN ('pending', 'reviewed')),
-  ta_verdict TEXT CHECK(ta_verdict IN ('pass', 'violation') OR ta_verdict IS NULL),
-  ta_evidence_json TEXT,
-  ta_note TEXT,
-  reviewed_by TEXT REFERENCES users(user_id),
-  reviewed_at TEXT,
-  queued_at TEXT NOT NULL,
-  UNIQUE (submission_id, constraint_id)
-);
-
-CREATE TABLE IF NOT EXISTS llm_call_logs (
-  call_id TEXT PRIMARY KEY,
-  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
-  submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
-  solution TEXT NOT NULL,
-  constraints_sent_json TEXT NOT NULL,
-  prompt TEXT NOT NULL,
-  model TEXT NOT NULL,
-  provider_request_id TEXT,
-  prompt_tokens INTEGER NOT NULL,
-  output_tokens INTEGER NOT NULL,
-  latency_ms INTEGER NOT NULL,
-  estimated_cost_usd REAL NOT NULL,
-  raw_response TEXT,
-  error TEXT,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS audit_logs (
-  audit_id TEXT PRIMARY KEY,
-  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
-  actor_id TEXT NOT NULL REFERENCES users(user_id),
-  action TEXT NOT NULL,
-  target_id TEXT NOT NULL,
-  old_value_json TEXT,
-  new_value_json TEXT,
-  created_at TEXT NOT NULL
-);
-`;
+export type * from './types.js';
 
 export class SqliteStore implements ReviewQueueStore {
   private readonly db: DatabaseSync;
@@ -571,6 +201,47 @@ export class SqliteStore implements ReviewQueueStore {
          ON CONFLICT (class_id, user_id) DO UPDATE SET role = excluded.role`
       )
       .run(classId.toLowerCase(), userId.toLowerCase(), role);
+  }
+
+  getClassById(classId: string): ClassRecord | undefined {
+    const row = this.db
+      .prepare(`SELECT class_id, name, invite_code, created_at FROM classes WHERE class_id = ?`)
+      .get(classId.toLowerCase());
+    if (!row) {
+      return undefined;
+    }
+    return {
+      classId: reqStr(row['class_id'], 'class_id'),
+      name: reqStr(row['name'], 'name'),
+      inviteCode: optStr(row['invite_code']),
+      createdAt: reqStr(row['created_at'], 'created_at')
+    };
+  }
+
+  getClassByName(name: string): ClassRecord | undefined {
+    const row = this.db
+      .prepare(`SELECT class_id, name, invite_code, created_at FROM classes WHERE name = ?`)
+      .get(name);
+    if (!row) {
+      return undefined;
+    }
+    return {
+      classId: reqStr(row['class_id'], 'class_id'),
+      name: reqStr(row['name'], 'name'),
+      inviteCode: optStr(row['invite_code']),
+      createdAt: reqStr(row['created_at'], 'created_at')
+    };
+  }
+
+  listAllLabs(): readonly LabRecord[] {
+    const rows = this.db
+      .prepare(`SELECT lab_id, class_id, title FROM labs ORDER BY created_at DESC`)
+      .all();
+    return rows.map((row) => ({
+      labId: reqStr(row['lab_id'], 'lab_id'),
+      classId: reqStr(row['class_id'], 'class_id'),
+      title: reqStr(row['title'], 'title')
+    }));
   }
 
   listClassesForUser(userId: string, role: UserRole): readonly ClassRecord[] {

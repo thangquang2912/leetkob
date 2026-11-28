@@ -1,3 +1,10 @@
+import type {
+  ConstraintDecider,
+  ConstraintVerdictKind,
+  EvidenceLine,
+  UnsureReason
+} from './contracts.js';
+
 export type UserRole = 'ta' | 'student' | 'admin';
 
 export interface Principal {
@@ -30,6 +37,17 @@ export interface ReviewQueueItemDto {
   readonly submissionId: string;
   readonly reason: ReviewReason;
   readonly queuedAt: string;
+  readonly constraintId?: string;
+  readonly constraintText?: string;
+  readonly verdict?: ConstraintVerdictKind;
+  readonly evidence?: readonly EvidenceLine[];
+  readonly deduction?: number;
+  readonly decidedBy?: ConstraintDecider;
+  readonly unsureReason?: UnsureReason | null;
+  readonly modelReason?: string | null;
+  readonly studentId?: string;
+  readonly studentUsername?: string;
+  readonly sourceCode?: string;
 }
 
 export interface ReviewQueuePageDto {

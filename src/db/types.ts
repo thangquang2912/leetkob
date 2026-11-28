@@ -1,0 +1,181 @@
+import type {
+  ConstraintDecider,
+  ConstraintVerdictKind,
+  ConstraintVerdictResult,
+  EvidenceLine,
+  JudgeVerdict,
+  LabConstraintSpec,
+  LlmCallLogRecord,
+  SandboxTestCase,
+  SandboxTestResult,
+  UnsureReason
+} from '../contracts.js';
+import type { LabRecord, ReviewReason, ReviewStatus, UserRole } from '../types.js';
+
+export type SubmissionStatus = 'queued' | 'judging' | 'judged' | 'error';
+export type JudgeJobStatus = 'queued' | 'running' | 'done' | 'failed';
+export type TaVerdictChoice = 'pass' | 'violation';
+
+export interface UserRecord {
+  readonly userId: string;
+  readonly username: string;
+  readonly passwordHash: string;
+  readonly role: UserRole;
+  readonly displayName: string;
+  readonly createdAt: string;
+}
+
+export interface ClassRecord {
+  readonly classId: string;
+  readonly name: string;
+  readonly inviteCode: string | null;
+  readonly createdAt: string;
+}
+
+export interface LabDetailRecord extends LabRecord {
+  readonly statement: string;
+  readonly deadline: string | null;
+  readonly cpuTimeLimitMs: number;
+  readonly memoryLimitMb: number;
+  readonly publishedAt: string | null;
+  readonly createdBy: string;
+  readonly createdAt: string;
+  readonly tests: readonly SandboxTestCase[];
+  readonly constraints: readonly LabConstraintSpec[];
+}
+
+export interface SubmissionRecord {
+  readonly submissionId: string;
+  readonly labId: string;
+  readonly studentId: string;
+  readonly sourceCode: string;
+  readonly status: SubmissionStatus;
+  readonly judgeVerdict: JudgeVerdict | null;
+  readonly compileOutput: string | null;
+  readonly submittedAt: string;
+  readonly judgedAt: string | null;
+  readonly testResults: readonly SandboxTestResult[];
+}
+
+export interface JudgeJobRecord {
+  readonly jobId: string;
+  readonly submissionId: string;
+  readonly status: JudgeJobStatus;
+  readonly workerId: string | null;
+  readonly attempts: number;
+  readonly errorMessage: string | null;
+  readonly createdAt: string;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+}
+
+export interface StoredConstraintVerdict {
+  readonly submissionId: string;
+  readonly constraintId: string;
+  readonly verdict: ConstraintVerdictKind;
+  readonly evidence: readonly EvidenceLine[];
+  readonly deduction: number;
+  readonly decidedBy: ConstraintDecider;
+  readonly unsureReason: UnsureReason | null;
+  readonly reason: string | null;
+  readonly updatedAt: string;
+}
+
+export interface ReviewQueueDetailRecord {
+  readonly reviewId: string;
+  readonly labId: string;
+  readonly submissionId: string;
+  readonly studentId: string;
+  readonly studentUsername: string;
+  readonly constraintId: string;
+  readonly constraintText: string;
+  readonly verdict: ConstraintVerdictKind;
+  readonly evidence: readonly EvidenceLine[];
+  readonly deduction: number;
+  readonly decidedBy: ConstraintDecider;
+  readonly unsureReason: UnsureReason | null;
+  readonly modelReason: string | null;
+  readonly reason: ReviewReason;
+  readonly status: ReviewStatus;
+  readonly taVerdict: TaVerdictChoice | null;
+  readonly taEvidence: readonly EvidenceLine[] | null;
+  readonly taNote: string | null;
+  readonly sourceCode: string;
+  readonly queuedAt: string;
+  readonly reviewedBy: string | null;
+  readonly reviewedAt: string | null;
+}
+
+export interface CreateUserInput {
+  readonly userId?: string;
+  readonly username: string;
+  readonly passwordHash: string;
+  readonly role: UserRole;
+  readonly displayName: string;
+}
+
+export interface CreateClassInput {
+  readonly classId?: string;
+  readonly name: string;
+  readonly inviteCode?: string | null;
+}
+
+export interface CreateLabInput {
+  readonly labId?: string;
+  readonly classId: string;
+  readonly title: string;
+  readonly statement: string;
+  readonly deadline?: string | null;
+  readonly cpuTimeLimitMs?: number;
+  readonly memoryLimitMb?: number;
+  readonly createdBy: string;
+  readonly tests: readonly SandboxTestCase[];
+  readonly constraints: readonly LabConstraintSpec[];
+}
+
+export interface EnqueueSubmissionInput {
+  readonly submissionId?: string;
+  readonly jobId?: string;
+  readonly labId: string;
+  readonly studentId: string;
+  readonly sourceCode: string;
+}
+
+export interface EnqueueSubmissionOutput {
+  readonly submissionId: string;
+  readonly jobId: string;
+  readonly status: 'queued';
+  readonly submittedAt: string;
+}
+
+export interface SaveJudgeOnlyInput {
+  readonly jobId: string;
+  readonly submissionId: string;
+  readonly judgeVerdict: Exclude<JudgeVerdict, 'AC'>;
+  readonly compileOutput?: string;
+  readonly testResults: readonly SandboxTestResult[];
+}
+
+export interface AcceptedReviewEntryInput {
+  readonly constraintId: string;
+  readonly reason: ReviewReason;
+}
+
+export interface SaveAcceptedEvaluationInput {
+  readonly jobId: string;
+  readonly labId: string;
+  readonly submissionId: string;
+  readonly testResults: readonly SandboxTestResult[];
+  readonly verdicts: readonly ConstraintVerdictResult[];
+  readonly reviewEntries: readonly AcceptedReviewEntryInput[];
+  readonly callLogs: readonly LlmCallLogRecord[];
+}
+
+export interface TaReviewDecisionInput {
+  readonly labId: string;
+  readonly reviewId: string;
+  readonly actorId: string;
+  readonly verdict: TaVerdictChoice;
+  readonly evidence: readonly EvidenceLine[];
+  readonly note?: string | null;
+}
