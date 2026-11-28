@@ -1,0 +1,24 @@
+[Unit]
+Description=LeeTKOB API and web UI
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=leetkob-api
+Group=leetkob
+WorkingDirectory=/opt/leetkob/app
+EnvironmentFile=/etc/leetkob/api.env
+Environment=PATH=/opt/leetkob/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/leetkob/node/bin/node dist/server.js
+Restart=on-failure
+RestartSec=3
+UMask=0007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/leetkob
+
+[Install]
+WantedBy=multi-user.target
