@@ -6,15 +6,15 @@
 //
 // MODEL_OFF=1: hard rules only, every semantic constraint is written as unsure, and no network
 // connection is opened (no model client is even constructed). Otherwise GEMINI_API_KEY is read
-// from the host environment. Progress and the summary go to stderr; predictions go to --out.
+// from the host environment (or a local .env). Progress and the summary go to stderr; predictions go to --out.
 
 import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ConstraintCheckerResult } from '../contracts.js';
+import { loadDotEnvIfPresent } from '../config/env.js';
 import { readDataset } from '../checker/dataset.js';
-import { createGeminiClient, GEMINI_25_FLASH_PRICING } from '../checker/gemini-client.js';
-import type { ModelClient } from '../checker/guarded-call.js';
+import { createModelClientFromEnv, isModelOff } from '../checker/from-env.js';
 import { createConstraintChecker, DEFAULT_MODEL_TIMEOUT_MS } from '../checker/pipeline.js';
 
 function numberEnv(name: string, fallback: number): number {
@@ -23,28 +23,6 @@ function numberEnv(name: string, fallback: number): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a number >= 0`);
   return value;
-}
-
-function buildClient(modelOff: boolean): ModelClient | null {
-  if (modelOff) return null;
-  const apiKey = process.env['GEMINI_API_KEY'] ?? '';
-  if (apiKey.trim() === '') {
-    throw new Error(
-      'GEMINI_API_KEY is not set. Set it, or run with MODEL_OFF=1 (hard rules only).'
-    );
-  }
-  const baseUrl = process.env['GEMINI_BASE_URL'];
-  const thinking = process.env['GEMINI_THINKING_BUDGET'];
-  return createGeminiClient({
-    apiKey,
-    model: process.env['GEMINI_MODEL']?.trim() || 'gemini-2.5-flash',
-    ...(baseUrl !== undefined && baseUrl.trim() !== '' ? { baseUrl } : {}),
-    thinkingBudget: thinking !== undefined && thinking.trim() !== '' ? Number(thinking) : 1024,
-    pricing: {
-      inputPerMTok: numberEnv('GEMINI_INPUT_USD_PER_MTOK', GEMINI_25_FLASH_PRICING.inputPerMTok),
-      outputPerMTok: numberEnv('GEMINI_OUTPUT_USD_PER_MTOK', GEMINI_25_FLASH_PRICING.outputPerMTok)
-    }
-  });
 }
 
 interface Task {
@@ -71,13 +49,15 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const modelOff = process.env['MODEL_OFF'] === '1';
+  // A local .env is read if present; variables already set (e.g. -e MODEL_OFF=1) win.
+  loadDotEnvIfPresent();
+  const modelOff = isModelOff();
   const labCostCapUsd = numberEnv('LAB_COST_CAP_USD', 1);
   const concurrency = Math.max(1, Number(values.concurrency) || 1);
   const timeoutMs = Math.max(1, Number(values['timeout-ms']) || DEFAULT_MODEL_TIMEOUT_MS);
 
   const problems = readDataset(values.data);
-  const client = buildClient(modelOff);
+  const client = createModelClientFromEnv();
   const check = await createConstraintChecker({ client, timeoutMs });
   process.stderr.write(
     `checker: ${String(problems.length)} problems, model ${client ? client.model : 'OFF'}\n`
