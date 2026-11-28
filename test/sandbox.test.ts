@@ -85,4 +85,27 @@ describe('C++ Docker sandbox attack submissions', () => {
     expect(run.cause).toBe('output');
     expect(run.containerRemoved).toBe(true);
   });
+
+  it('caps combined stdout and stderr', async () => {
+    const run = await judgeCppDetailed(
+      request('normal.cpp', {
+        sourceCode:
+          "#include <iostream>\n#include <string>\nint main() { std::cout << std::string(3000, 'a') << std::flush; std::cerr << std::string(3000, 'b') << std::flush; }",
+        outputLimitBytes: 4096
+      })
+    );
+    expect(run.result.verdict).toBe('RE');
+    expect(run.cause).toBe('output');
+  });
+
+  it('returns MLE for an uncaught allocation beyond the memory limit', async () => {
+    const run = await judgeCppDetailed(
+      request('normal.cpp', {
+        sourceCode:
+          '#include <vector>\nint main() { std::vector<char> memory(1024ULL * 1024 * 1024); volatile char readback = memory[0]; (void)readback; }'
+      })
+    );
+    expect(run.result.verdict).toBe('MLE');
+    expect(run.cause).toBe('memory');
+  });
 });

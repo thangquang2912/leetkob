@@ -23,21 +23,20 @@ function collectProcess(command, args, input, outputLimitBytes, timeoutMs) {
     const started = performance.now();
     const stdout = [];
     const stderr = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
+    let outputBytes = 0;
     let cause = null;
 
     const timer =
       timeoutMs === null
         ? null
         : setTimeout(() => {
-            cause = 'wall';
+            if (cause === null) cause = 'wall';
             child.kill('SIGKILL');
           }, timeoutMs);
 
     child.stdout.on('data', (chunk) => {
-      stdoutBytes += chunk.length;
-      if (stdoutBytes > outputLimitBytes) {
+      outputBytes += chunk.length;
+      if (outputBytes > outputLimitBytes) {
         cause = 'output';
         child.kill('SIGKILL');
         return;
@@ -45,8 +44,8 @@ function collectProcess(command, args, input, outputLimitBytes, timeoutMs) {
       stdout.push(chunk);
     });
     child.stderr.on('data', (chunk) => {
-      stderrBytes += chunk.length;
-      if (stderrBytes > outputLimitBytes) {
+      outputBytes += chunk.length;
+      if (outputBytes > outputLimitBytes) {
         cause = 'output';
         child.kill('SIGKILL');
         return;
