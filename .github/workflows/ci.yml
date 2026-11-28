@@ -6,6 +6,7 @@ on:
       - main
     tags:
       - pa2
+      - pa3
   pull_request:
     branches:
       - main
@@ -74,3 +75,21 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test
+
+  sandbox-tests:
+    name: sandbox-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build C++ sandbox image
+        run: docker build -f sandbox/Dockerfile -t leetkob-sandbox:pa3 .
+      - name: Run sandbox attack tests
+        run: npm run test:sandbox
