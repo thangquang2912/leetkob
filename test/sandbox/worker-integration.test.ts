@@ -2,6 +2,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { createCheckerFromEnv } from '../../src/checker/from-env.js';
 import type { ConstraintCheckerFn } from '../../src/contracts.js';
 import { SqliteStore } from '../../src/db/sqlite-store.js';
 import { processNextJob, startWorkerLoop } from '../../src/queue/worker-loop.js';
@@ -36,7 +37,7 @@ describe('real Docker judge in the durable worker', () => {
         statement: 'Sort three numbers.',
         createdBy: ta.userId,
         tests: [{ testIndex: 1, input: '3\n3 1 2\n', expectedOutput: '1 2 3\n' }],
-        constraints: [{ id: 'C1', text: 'Use a named function.', deduction: 1 }]
+        constraints: [{ id: 'C1', text: 'Do not use `std::sort`.', deduction: 1 }]
       });
       const accepted = webStore.createSubmissionAndEnqueueJob({
         labId: lab.labId,
@@ -47,11 +48,7 @@ describe('real Docker judge in the durable worker', () => {
 
       // The web process persists the job while no worker process exists.
       workerStore = new SqliteStore(dbPath);
-      const checker = vi.fn<ConstraintCheckerFn>().mockResolvedValue({
-        verdicts: [{ constraintId: 'C1', verdict: 'pass', evidence: [], decidedBy: 'hard_rule' }],
-        callLogs: [],
-        totalCostUsd: 0
-      });
+      const checker = vi.fn<ConstraintCheckerFn>(await createCheckerFromEnv({ MODEL_OFF: '1' }));
       const dependencies = {
         store: workerStore,
         judgeCpp,
@@ -72,7 +69,13 @@ describe('real Docker judge in the durable worker', () => {
       }
 
       expect(webStore.getSubmissionById(accepted.submissionId)?.judgeVerdict).toBe('AC');
-      expect(webStore.listConstraintVerdictsBySubmission(accepted.submissionId)).toHaveLength(1);
+      expect(webStore.listConstraintVerdictsBySubmission(accepted.submissionId)).toEqual([
+        expect.objectContaining({
+          constraintId: 'C1',
+          verdict: 'violation',
+          decidedBy: 'hard_rule'
+        })
+      ]);
       expect(checker).toHaveBeenCalledTimes(1);
 
       const restartedWorker = startWorkerLoop(dependencies);

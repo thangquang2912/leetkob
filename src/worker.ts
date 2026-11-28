@@ -1,26 +1,10 @@
 import { loadDotEnvIfPresent } from './config/env.js';
-import type { ConstraintCheckerFn } from './contracts.js';
+import { createCheckerFromEnv } from './checker/from-env.js';
 import { SqliteStore } from './db/sqlite-store.js';
 import { startWorkerLoop } from './queue/worker-loop.js';
 import { judgeCpp } from './sandbox/runner.js';
 
-// TV3 integration point: replace this checker stub with the real checker pipeline after merge.
-const defaultStubChecker: ConstraintCheckerFn = (request) => {
-  return Promise.resolve({
-    verdicts: request.constraints.map((c) => ({
-      constraintId: c.id,
-      verdict: 'unsure',
-      evidence: [],
-      decidedBy: 'limit',
-      unsureReason: 'model_off',
-      reason: 'Checker pipeline is not wired into worker yet.'
-    })),
-    callLogs: [],
-    totalCostUsd: 0
-  });
-};
-
-function startWorker(): void {
+async function startWorker(): Promise<void> {
   loadDotEnvIfPresent();
   const rawDbPath = process.env['SQLITE_DB_PATH'];
   const dbPath = rawDbPath && rawDbPath.trim() !== '' ? rawDbPath.trim() : 'data/leetkob.db';
@@ -32,11 +16,12 @@ function startWorker(): void {
   const parsedPoll = rawPoll && rawPoll.trim() !== '' ? Number(rawPoll) : NaN;
   const pollIntervalMs = Number.isFinite(parsedPoll) && parsedPoll > 0 ? parsedPoll : 250;
 
+  const checkConstraints = await createCheckerFromEnv();
   const store = new SqliteStore(dbPath);
   const handle = startWorkerLoop({
     store,
     judgeCpp,
-    checkConstraints: defaultStubChecker,
+    checkConstraints,
     labCostCapUsd,
     modelOff,
     pollIntervalMs
@@ -53,4 +38,4 @@ function startWorker(): void {
   process.on('SIGTERM', shutdown);
 }
 
-startWorker();
+void startWorker();
