@@ -1,0 +1,48 @@
+import type { FastifyInstance } from 'fastify';
+import { createAuthController } from '../controllers/auth.controller.js';
+import { createClassController } from '../controllers/class.controller.js';
+import { createLabController } from '../controllers/lab.controller.js';
+import { createReviewQueueController } from '../controllers/review-queue.controller.js';
+import { createSubmissionController } from '../controllers/submission.controller.js';
+import type { SqliteStore } from '../db/sqlite-store.js';
+import type { ReviewQueueStore, TokenVerifier } from '../types.js';
+import { registerStaticRoutes } from './static.js';
+
+export interface RouteContext {
+  readonly store: ReviewQueueStore;
+  readonly fullStore: SqliteStore | undefined;
+  readonly verifyToken: TokenVerifier;
+  readonly staticDir?: string;
+}
+
+export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
+  const auth = createAuthController(ctx);
+  const classes = createClassController(ctx);
+  const labs = createLabController(ctx);
+  const submissions = createSubmissionController(ctx);
+  const reviewQueue = createReviewQueueController(ctx);
+
+  registerStaticRoutes(app, ctx.staticDir);
+
+  app.get('/health', (_request, reply) => reply.code(200).send({ status: 'ok' }));
+
+  app.post('/auth/login', auth.login);
+  app.get('/auth/me', auth.me);
+
+  app.get('/classes', classes.listClasses);
+  app.post('/classes', classes.createClass);
+  app.post('/classes/:classId/members', classes.addMember);
+
+  app.get('/labs', labs.listLabs);
+  app.post('/labs', labs.createLab);
+  app.get('/labs/:labId', labs.getLab);
+
+  app.post('/labs/:labId/submissions', submissions.submitSolution);
+  app.get('/labs/:labId/submissions', submissions.listByLab);
+  app.get('/submissions/:submissionId', submissions.getById);
+
+  app.get('/labs/:labId/review-queue', reviewQueue.listReviewQueue);
+  app.get('/v1/labs/:labId/review-queue', reviewQueue.listReviewQueue);
+  app.post('/labs/:labId/review-queue/:reviewId/decision', reviewQueue.submitDecision);
+  app.post('/labs/:labId/publish', reviewQueue.publishLab);
+}

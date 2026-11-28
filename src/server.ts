@@ -1,10 +1,11 @@
 import { buildApp } from './app.js';
-import { loadServerConfig } from './config/env.js';
+import { loadDotEnvIfPresent, loadServerConfig } from './config/env.js';
 import { SqliteStore } from './db/sqlite-store.js';
 import type { TokenVerifier } from './types.js';
 import { createMapTokenVerifier } from './utils/auth.js';
 
 async function start(): Promise<void> {
+  loadDotEnvIfPresent();
   const config = loadServerConfig();
   const store = new SqliteStore(config.sqliteDbPath);
   const demoVerifier = createMapTokenVerifier(config.demoTokens);
