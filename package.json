@@ -12,8 +12,12 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:sandbox": "vitest run --config vitest.sandbox.config.ts",
     "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "start:worker": "node dist/worker.js",
+    "seed:accounts": "node dist/cli/seed-accounts.js",
+    "checker": "node dist/cli/checker.js"
   },
   "dependencies": {
     "fastify": "^5.2.1"
