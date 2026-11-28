@@ -1,6 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ConstraintCheckerFn } from '../src/contracts.js';
-import { createGeminiClient, estimateCostUsd } from '../src/checker/gemini-client.js';
+import {
+  createGeminiClient,
+  estimateCostUsd,
+  pricingForModel
+} from '../src/checker/gemini-client.js';
 import type { ModelCallRequest, ModelClient } from '../src/checker/guarded-call.js';
 import { createConstraintChecker } from '../src/checker/pipeline.js';
 import { SYSTEM_PROMPT } from '../src/checker/prompt.js';
@@ -80,6 +84,74 @@ describe('Gemini client', () => {
     const out = await client.call({ system: 's', user: 'u', signal: new AbortController().signal });
     expect(calls).toBe(2);
     expect(out.providerRequestId).toBe('resp-abc123');
+  });
+
+  it('waits the retryDelay Google asks for on a per-minute 429', async () => {
+    let calls = 0;
+    const waits: number[] = [];
+    const fetchFn = (() => {
+      calls += 1;
+      return Promise.resolve(
+        calls === 1
+          ? new Response(
+              JSON.stringify({
+                error: {
+                  code: 429,
+                  details: [
+                    { violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel' }] },
+                    { retryDelay: '7s' }
+                  ]
+                }
+              }),
+              { status: 429 }
+            )
+          : new Response(JSON.stringify(geminiBody('{"verdicts":[]}')))
+      );
+    }) as typeof fetch;
+    const client = createGeminiClient({
+      apiKey: 'k',
+      fetchFn,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      }
+    });
+    await client.call({ system: 's', user: 'u', signal: new AbortController().signal });
+    expect(waits).toEqual([7_000]);
+  });
+
+  it('gives up at once when the daily quota is exhausted', async () => {
+    let calls = 0;
+    const fetchFn = (() => {
+      calls += 1;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 429,
+              details: [
+                { violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] },
+                { retryDelay: '55151s' }
+              ]
+            }
+          }),
+          { status: 429 }
+        )
+      );
+    }) as typeof fetch;
+    const client = createGeminiClient({ apiKey: 'k', fetchFn, sleep: () => Promise.resolve() });
+    await expect(
+      client.call({ system: 's', user: 'u', signal: new AbortController().signal })
+    ).rejects.toThrow('daily quota');
+    expect(calls).toBe(1);
+  });
+
+  it('prices each Gemini model by its own list price', () => {
+    expect(pricingForModel('gemini-2.5-flash')).toEqual({ inputPerMTok: 0.3, outputPerMTok: 2.5 });
+    expect(pricingForModel('gemini-2.5-flash-lite')).toEqual({
+      inputPerMTok: 0.1,
+      outputPerMTok: 0.4
+    });
   });
 
   it('turns a non-retryable HTTP error into an exception', async () => {

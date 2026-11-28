@@ -6,7 +6,7 @@
 //   checkConstraints: await createCheckerFromEnv()
 
 import type { ConstraintCheckerFn } from '../contracts.js';
-import { createGeminiClient, GEMINI_25_FLASH_PRICING } from './gemini-client.js';
+import { createGeminiClient, pricingForModel } from './gemini-client.js';
 import type { ModelClient } from './guarded-call.js';
 import { createConstraintChecker, DEFAULT_MODEL_TIMEOUT_MS } from './pipeline.js';
 
@@ -39,22 +39,16 @@ export function createModelClientFromEnv(env: Env = process.env): ModelClient | 
     );
   }
   const baseUrl = text(env, 'GEMINI_BASE_URL');
+  const model = text(env, 'GEMINI_MODEL') ?? 'gemini-2.5-flash';
+  const listPrice = pricingForModel(model);
   return createGeminiClient({
     apiKey,
-    model: text(env, 'GEMINI_MODEL') ?? 'gemini-2.5-flash',
+    model,
     ...(baseUrl !== undefined ? { baseUrl } : {}),
     thinkingBudget: numberOr(env, 'GEMINI_THINKING_BUDGET', 1024),
     pricing: {
-      inputPerMTok: numberOr(
-        env,
-        'GEMINI_INPUT_USD_PER_MTOK',
-        GEMINI_25_FLASH_PRICING.inputPerMTok
-      ),
-      outputPerMTok: numberOr(
-        env,
-        'GEMINI_OUTPUT_USD_PER_MTOK',
-        GEMINI_25_FLASH_PRICING.outputPerMTok
-      )
+      inputPerMTok: numberOr(env, 'GEMINI_INPUT_USD_PER_MTOK', listPrice.inputPerMTok),
+      outputPerMTok: numberOr(env, 'GEMINI_OUTPUT_USD_PER_MTOK', listPrice.outputPerMTok)
     }
   });
 }
