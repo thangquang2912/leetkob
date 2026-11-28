@@ -32,7 +32,14 @@ export interface ClassRecord {
   readonly createdAt: string;
 }
 
+export interface LabSummaryRecord extends LabRecord {
+  readonly className: string;
+  readonly publishedAt: string | null;
+  readonly pendingReviewCount?: number;
+}
+
 export interface LabDetailRecord extends LabRecord {
+  readonly className: string;
   readonly statement: string;
   readonly deadline: string | null;
   readonly cpuTimeLimitMs: number;

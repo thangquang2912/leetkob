@@ -8,6 +8,7 @@ export type { StudentPublishedDeductionDto, StudentSubmissionDto } from './utils
 export interface AppDependencies {
   readonly store: ReviewQueueStore;
   readonly verifyToken: TokenVerifier;
+  readonly staticDir?: string;
 }
 
 export function buildApp(deps: AppDependencies): FastifyInstance {
@@ -17,7 +18,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerRoutes(app, {
     store: deps.store,
     fullStore,
-    verifyToken: deps.verifyToken
+    verifyToken: deps.verifyToken,
+    ...(deps.staticDir !== undefined ? { staticDir: deps.staticDir } : {})
   });
 
   return app;

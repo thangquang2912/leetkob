@@ -1,0 +1,122 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { SqliteStore } from '../db/sqlite-store.js';
+import {
+  authenticateRequest,
+  requireRole,
+  requireSqliteStore
+} from '../middlewares/auth.middleware.js';
+import {
+  getSubmissionForPrincipal,
+  listSubmissionsForLab,
+  submitLabSolution
+} from '../services/submission.service.js';
+import type { TokenVerifier } from '../types.js';
+import { sendProblem } from '../utils/errors.js';
+
+export interface SubmissionControllerDeps {
+  readonly fullStore: SqliteStore | undefined;
+  readonly verifyToken: TokenVerifier;
+}
+
+export function createSubmissionController(deps: SubmissionControllerDeps) {
+  return {
+    submitSolution: (
+      request: FastifyRequest<{ Params: { labId: string } }>,
+      reply: FastifyReply
+    ): FastifyReply => {
+      const instance = request.raw.url ?? request.url;
+      const principal = authenticateRequest(request, reply, deps.verifyToken);
+      if (!principal) {
+        return reply;
+      }
+      if (
+        !requireRole(
+          principal,
+          ['student'],
+          reply,
+          instance,
+          'Only students can submit solutions to a lab.'
+        )
+      ) {
+        return reply;
+      }
+      const store = requireSqliteStore(deps.fullStore, reply, instance);
+      if (!store) {
+        return reply;
+      }
+
+      const result = submitLabSolution(store, principal, request.params.labId, request.body);
+      if (!result.ok) {
+        return sendProblem(reply, result.slug, result.detail, instance);
+      }
+
+      return reply.code(202).send(result.data);
+    },
+
+    listByLab: (
+      request: FastifyRequest<{ Params: { labId: string } }>,
+      reply: FastifyReply
+    ): FastifyReply => {
+      const instance = request.raw.url ?? request.url;
+      const principal = authenticateRequest(request, reply, deps.verifyToken);
+      if (!principal) {
+        return reply;
+      }
+      if (
+        !requireRole(
+          principal,
+          ['ta', 'student'],
+          reply,
+          instance,
+          'Only TAs and students can list lab submissions.'
+        )
+      ) {
+        return reply;
+      }
+      const store = requireSqliteStore(deps.fullStore, reply, instance);
+      if (!store) {
+        return reply;
+      }
+
+      const result = listSubmissionsForLab(store, principal, request.params.labId);
+      if (!result.ok) {
+        return sendProblem(reply, result.slug, result.detail, instance);
+      }
+
+      return reply.code(200).header('Cache-Control', 'no-store').send({ submissions: result.data });
+    },
+
+    getById: (
+      request: FastifyRequest<{ Params: { submissionId: string } }>,
+      reply: FastifyReply
+    ): FastifyReply => {
+      const instance = request.raw.url ?? request.url;
+      const principal = authenticateRequest(request, reply, deps.verifyToken);
+      if (!principal) {
+        return reply;
+      }
+      if (
+        !requireRole(
+          principal,
+          ['ta', 'student'],
+          reply,
+          instance,
+          'Only TAs and students can inspect submissions.'
+        )
+      ) {
+        return reply;
+      }
+      const store = requireSqliteStore(deps.fullStore, reply, instance);
+      if (!store) {
+        return reply;
+      }
+
+      const result = getSubmissionForPrincipal(store, principal, request.params.submissionId);
+      if (!result.ok) {
+        return sendProblem(reply, result.slug, result.detail, instance);
+      }
+
+      return reply.code(200).header('Cache-Control', 'no-store').send(result.data);
+    }
+  };
+}

@@ -41,6 +41,7 @@ import type {
   EnqueueSubmissionOutput,
   JudgeJobRecord,
   LabDetailRecord,
+  LabSummaryRecord,
   ReviewQueueDetailRecord,
   SaveAcceptedEvaluationInput,
   SaveJudgeOnlyInput,
@@ -269,9 +270,60 @@ export class SqliteStore implements ReviewQueueStore {
     }));
   }
 
+  listLabSummaries(
+    classIds: readonly string[] | null,
+    includePendingCount: boolean
+  ): readonly LabSummaryRecord[] {
+    if (classIds !== null && classIds.length === 0) {
+      return [];
+    }
+    const whereClause =
+      classIds !== null ? `WHERE l.class_id IN (${classIds.map(() => '?').join(', ')})` : '';
+    const params = classIds !== null ? classIds.map((id) => id.toLowerCase()) : [];
+
+    const rows = includePendingCount
+      ? this.db
+          .prepare(
+            `SELECT l.lab_id, l.class_id, c.name AS class_name, l.title, l.published_at,
+                    COALESCE(rq.pending_cnt, 0) AS pending_cnt
+             FROM labs l
+             JOIN classes c ON c.class_id = l.class_id
+             LEFT JOIN (
+               SELECT lab_id, COUNT(*) AS pending_cnt
+               FROM review_queue
+               WHERE status = 'pending'
+               GROUP BY lab_id
+             ) rq ON rq.lab_id = l.lab_id
+             ${whereClause}
+             ORDER BY l.created_at DESC`
+          )
+          .all(...params)
+      : this.db
+          .prepare(
+            `SELECT l.lab_id, l.class_id, c.name AS class_name, l.title, l.published_at
+             FROM labs l
+             JOIN classes c ON c.class_id = l.class_id
+             ${whereClause}
+             ORDER BY l.created_at DESC`
+          )
+          .all(...params);
+
+    return rows.map((row) => ({
+      labId: reqStr(row['lab_id'], 'lab_id'),
+      classId: reqStr(row['class_id'], 'class_id'),
+      className: reqStr(row['class_name'], 'class_name'),
+      title: reqStr(row['title'], 'title'),
+      publishedAt: optStr(row['published_at']),
+      ...(includePendingCount
+        ? { pendingReviewCount: reqNum(row['pending_cnt'], 'pending_cnt') }
+        : {})
+    }));
+  }
+
   createLab(input: CreateLabInput): LabDetailRecord {
     const labId = (input.labId ?? randomUUID()).toLowerCase();
     const classId = input.classId.toLowerCase();
+    const className = this.getClassById(classId)?.name ?? '';
     const createdBy = input.createdBy.toLowerCase();
     const createdAt = new Date().toISOString();
     const deadline = input.deadline ?? null;
@@ -318,6 +370,7 @@ export class SqliteStore implements ReviewQueueStore {
     return {
       labId,
       classId,
+      className,
       title: input.title,
       statement: input.statement,
       deadline,
@@ -349,9 +402,11 @@ export class SqliteStore implements ReviewQueueStore {
     const normalized = labId.toLowerCase();
     const row = this.db
       .prepare(
-        `SELECT lab_id, class_id, title, statement, deadline,
-                cpu_time_limit_ms, memory_limit_mb, published_at, created_by, created_at
-         FROM labs WHERE lab_id = ?`
+        `SELECT l.lab_id, l.class_id, c.name AS class_name, l.title, l.statement, l.deadline,
+                l.cpu_time_limit_ms, l.memory_limit_mb, l.published_at, l.created_by, l.created_at
+         FROM labs l
+         JOIN classes c ON c.class_id = l.class_id
+         WHERE l.lab_id = ?`
       )
       .get(normalized);
     if (!row) {
@@ -385,6 +440,7 @@ export class SqliteStore implements ReviewQueueStore {
     return {
       labId: reqStr(row['lab_id'], 'lab_id'),
       classId: reqStr(row['class_id'], 'class_id'),
+      className: reqStr(row['class_name'], 'class_name'),
       title: reqStr(row['title'], 'title'),
       statement: reqStr(row['statement'], 'statement'),
       deadline: optStr(row['deadline']),
