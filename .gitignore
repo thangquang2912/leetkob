@@ -6,3 +6,8 @@ coverage/
 !.env.example
 *.log
 .DS_Store
+data/
+*.db
+*.db-wal
+*.db-shm
+tmp-out/

@@ -2,3 +2,7 @@ node_modules/
 dist/
 coverage/
 package-lock.json
+eval/dev-set/
+eval/custom-cases/
+eval/runs/
+test/sandbox/attacks/
