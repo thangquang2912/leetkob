@@ -1,6 +1,6 @@
 # LeeTKOB — C++ Lab Constraint Review & Grading Harness
 
-CSC13114 · Class Project (`PA#2` — Harness and Quality Gate)
+CSC13114 · Class Project (`PA#3` — Deployed C++ judge and constraint review)
 
 LeeTKOB assists C++ programming lab teaching assistants (TAs) by checking `Accepted` student submissions against structural hard rules and semantic LLM constraints, routing every `violation`, every `unsure` verdict, and a random 10% sample of `pass` verdicts into the TA's human-gated review queue before marks are published.
 
@@ -50,13 +50,13 @@ Copy `.env.example` to `.env` for local demo runs (`.env` is git-ignored):
 cp .env.example .env
 ```
 
-All variables in [`.env.example`](./.env.example) are committed without values. No live API key, password, or bearer token is stored anywhere in the working tree or Git history.
+All variables in [`.env.example`](./.env.example) are committed without values. No live API key, cloud credential, or bearer token is stored in the repository. The deliberately public, disposable demo-account password appears in [`PA3.md`](./PA3.md) so the marker can sign in.
 
 ### Model Provider, Spending Cap & Cost per Lab
 
-- **Model provider & model**: Google Gemini API — `gemini-2.5-flash` (configured via `GEMINI_API_KEY` and `GEMINI_MODEL` from PA#3 onwards).
-- **Project isolation & spending cap**: We use a dedicated Gemini API project for LeeTKOB with a monthly spending cap of **$5.00 USD / month** (and per-lab budget guardrails via `LAB_COST_CAP_USD`). Screenshot evidence of the configured cap is recorded in `docs/evidence/` and [`PA2.md`](./PA2.md).
-- **Estimated cost per lab (80 submissions)**: Calling `gemini-2.5-flash` on ~80 `Accepted` C++ submissions (~1,200 input tokens and ~250 output tokens per submission after hard-rule filtering) costs approximately **$0.02–$0.04 USD per lab**.
+- **Deployed model**: Google Gemini Developer API — `gemini-3.1-flash-lite`, configured only on the worker through `/etc/leetkob/worker.env`. `MODEL_OFF=1` disables all model calls.
+- **Per-lab guardrail**: `LAB_COST_CAP_USD=1` in the worker environment. The checker records estimated token cost per call and returns `unsure` when a limit prevents a decision. See [`PA3.md`](./PA3.md) for the real dev-set run and deployment evidence.
+- **Estimated cost per lab (80 Accepted submissions)**: at 1,200 input and 250 output tokens per call, `80 × (1,200 × $0.25 + 250 × $1.50) / 1,000,000 = $0.054` at the [published paid text rates](https://ai.google.dev/gemini-api/docs/pricing) as of November 2026. Thinking tokens count as output, so real usage may be higher; hard rules avoid some calls. The free tier, when available, bills $0 for those calls. Azure VM charges are separate.
 - **PA#2 model cost**: **$0.00 USD**. In PA#2, both local checks and GitHub Actions CI run strictly against deterministic in-memory seed data with zero external model calls.
 
 ---
@@ -65,3 +65,31 @@ All variables in [`.env.example`](./.env.example) are committed without values. 
 
 - **Authoritative Contract**: [`docs/contract/review-queue.md`](./docs/contract/review-queue.md) specifies `GET /labs/{labId}/review-queue` (and `/v1/labs/{labId}/review-queue`), including role & class-ownership isolation, query bounds, deterministic tie-breaking pagination (`queuedAt` ascending, then `reviewId` ascending), RFC 9457 Problem Details error catalog, and versioning policy.
 - **Contract Tests**: [`test/review-queue.contract.test.ts`](./test/review-queue.contract.test.ts) verifies every status/problem `type`, class isolation (`404 lab-not-found` when a TA accesses another class's lab), verification order precedence, pagination boundaries, and controlled `500 internal-error` handling via `fastify.inject()`.
+
+---
+
+## 5. PA#3 checker and deployment
+
+Build the checker image once, then run the **same command** on any dataset in the published layout.
+This example uses the dev set with the model off; it needs no API key or network access:
+
+```bash
+docker build -f Dockerfile.checker -t leetkob-checker:pa3 .
+docker run --rm --network none --memory 512m --memory-swap 512m --pids-limit 64 \
+  -e MODEL_OFF=1 -v "$PWD/eval/dev-set:/data:ro" \
+  leetkob-checker:pa3 --data /data --out - > predictions.jsonl
+node eval/dev-set/eval.mjs --data eval/dev-set --predictions predictions.jsonl
+```
+
+`eval.mjs` exits `1` if the measured thresholds fail, and `2` if the prediction file is invalid.
+The checker command produces a valid prediction file even with the model off; semantic constraints
+then become `unsure`. The same image accepts another dataset mounted at `/data`, with no manual
+per-problem configuration. For a real-model CLI run, set `MODEL_OFF=0` and supply the key only to
+the trusted checker process, never to the untrusted C++ sandbox. The committed real-model run and
+its unedited evaluator output are in [`eval/runs/pa3-dev-run`](./eval/runs/pa3-dev-run/README.md).
+
+The Ubuntu VM deployment, service files, test accounts, health checks, and release instructions
+are documented in [`deploy/README.md`](./deploy/README.md). The public PA#3 handoff is
+[`PA3.md`](./PA3.md). Docker sandbox tests run separately with `npm run test:sandbox`; the
+GitHub Actions `sandbox-tests` job builds the image and runs those attacks on each PR, `main`,
+and the `pa3` tag.
