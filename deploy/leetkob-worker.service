@@ -1,8 +1,8 @@
 [Unit]
 Description=LeeTKOB C++ judge and constraint worker
 Wants=network-online.target docker.service
-After=network-online.target docker.service
-Requires=docker.service
+After=network-online.target docker.service leetkob-api.service
+Requires=docker.service leetkob-api.service
 
 [Service]
 Type=simple
@@ -12,6 +12,7 @@ SupplementaryGroups=docker
 WorkingDirectory=/opt/leetkob/app
 EnvironmentFile=/etc/leetkob/worker.env
 Environment=PATH=/opt/leetkob/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=+/bin/bash /opt/leetkob/app/deploy/prepare-db.sh wait-api
 ExecStart=/opt/leetkob/node/bin/node dist/worker.js
 Restart=on-failure
 RestartSec=3

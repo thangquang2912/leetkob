@@ -24,7 +24,7 @@ if [[ "$ID" != ubuntu || "$VERSION_ID" != 24.04 || $(dpkg --print-architecture) 
 fi
 
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git nginx xz-utils
+DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git nginx python3-minimal xz-utils
 
 # Docker's official apt repository; do not use the get.docker.com convenience script.
 if ! command -v docker >/dev/null 2>&1; then

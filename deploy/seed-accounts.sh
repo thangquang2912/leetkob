@@ -13,6 +13,9 @@ if (( ${#seed_password} < 12 )) || [[ "$seed_password" == leetkob-demo-2026 ]]; 
   exit 1
 fi
 
+# Either service may have created the SQLite files with owner-only write access.
+bash /opt/leetkob/app/deploy/prepare-db.sh
+
 # Only the seed process receives this value. No password file is written to the repository.
 SEED_PASSWORD="$seed_password" SQLITE_DB_PATH=/var/lib/leetkob/leetkob.db \
   runuser -u leetkob-api -- /opt/leetkob/node/bin/node dist/cli/seed-accounts.js

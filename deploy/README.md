@@ -50,8 +50,10 @@ sudo bash /opt/leetkob/app/deploy/seed-accounts.sh
 
 `release.sh` stops the two app services if they are running, executes `npm ci`, the four quality
 gates, `npm run build`, both Docker image builds, and all sandbox attack tests. It starts the API
-and worker only after those checks succeed. It also verifies `/health` through both loopback API
-and Nginx. The seed script prompts for one demo password and creates one admin, two TAs in
+and worker only after those checks succeed, waiting for the API health check before the worker
+starts. The service pre-start helper repairs group write access to the shared SQLite database and
+WAL files, including after a VM reboot. The release also verifies `/health` through both loopback
+API and Nginx. The seed script prompts for one demo password and creates one admin, two TAs in
 different classes, and two students in the first TA's class. It does not seed any lab. Use demo
 identities only, and record the test credentials in the team's private handoff before putting
 appropriate test access instructions in `PA3.md`.
