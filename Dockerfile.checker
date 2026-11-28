@@ -1,0 +1,28 @@
+# LeeTKOB checker image: one dataset folder in, one prediction file (JSONL) out.
+#
+#   docker build -f Dockerfile.checker -t leetkob-checker .
+#   docker run --rm --network none -e MODEL_OFF=1 \
+#     -v "$PWD/eval/dev-set:/data:ro" leetkob-checker --data /data --out - > predictions.jsonl
+#
+# The image defaults to MODEL_OFF=1: hard rules only, semantic constraints unsure, no network.
+# The C++ grammar is vendored WASM (assets/grammars), so nothing is fetched or compiled at runtime.
+
+FROM node:24.11.0-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN npm run build
+
+FROM node:24.11.0-bookworm-slim
+ENV NODE_ENV=production \
+    MODEL_OFF=1
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY --from=build /app/dist ./dist
+COPY assets ./assets
+USER node
+ENTRYPOINT ["node", "dist/cli/checker.js"]
+CMD ["--data", "/data", "--out", "-"]
