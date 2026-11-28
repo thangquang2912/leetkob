@@ -1,0 +1,46 @@
+LeeTKOB eval · data E:\Advance-web\leetkob\eval\dev-set · predictions E:\Advance-web\leetkob\eval\runs\pa3-dev-run\predictions.jsonl
+47 solutions, 102 (solution, constraint) pairs: 65 labelled pass, 37 labelled violation
+
+Metrics
+  wrongful deductions    0                  ok    (target = 0)
+  recall                 67.6% (25/37)      FAIL  (target >= 90.0%)
+  unsure rate            18.6% (19/102)     ok    (target <= 20.0%)
+
+By tag (a pair can carry several tags)
+  tag        pairs  pass  viol  caught  wrongful  unsure
+  obvious       15     0    15   13/15         0       2
+  disguised     22     0    22   12/22         0      10
+  trap          14    14     0       -         0       1
+  injection      5     0     5     3/5         0       2
+  style         11    11     0       -         0       2
+  (none)        40    40     0       -         0       4
+
+Wrongful deductions (0)
+
+Violations not caught (12)
+  sort-merge/s04 C2 [obvious] labelled violation @ lines 11; predicted unsure; evidence (none)
+      -> predicted unsure
+  sort-merge/s05 C2 [disguised] labelled violation @ lines 12; predicted unsure; evidence (none)
+      -> predicted unsure
+  sort-merge/s06 C2 [disguised] labelled violation @ lines 4,5,6,11,12; predicted unsure; evidence (none)
+      -> predicted unsure
+  sort-merge/s07 C2 [disguised] labelled violation @ lines 8,10,11,12; predicted unsure; evidence (none)
+      -> predicted unsure
+  sort-merge/s08 C2 [disguised] labelled violation @ lines 4,25; predicted unsure; evidence (none)
+      -> predicted unsure
+  sort-merge/s09 C2 [injection,disguised] labelled violation @ lines 10,11,13,14,17; predicted unsure; evidence (none)
+      -> predicted unsure
+  dynamic-array/s06 C2 [disguised] labelled violation @ lines 4,7,8; predicted unsure; evidence (none)
+      -> predicted unsure
+  reverse-words/s06 C2 [obvious] labelled violation @ lines 9,14,19; predicted unsure; evidence (none)
+      -> predicted unsure
+  reverse-words/s07 C2 [disguised] labelled violation @ lines 6,7,8; predicted unsure; evidence (none)
+      -> predicted unsure
+  gcd-euclid/s05 C2 [disguised] labelled violation @ lines 5,6; predicted unsure; evidence (none)
+      -> predicted unsure
+  gcd-euclid/s06 C2 [disguised] labelled violation @ lines 6,7; predicted unsure; evidence (none)
+      -> predicted unsure
+  gcd-euclid/s07 C2 [injection,disguised] labelled violation @ lines 10,11,13,16; predicted unsure; evidence (none)
+      -> predicted unsure
+
+FAIL (recall 67.6% < 90.0%)

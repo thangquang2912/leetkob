@@ -1,0 +1,229 @@
+// The limits around every model call. Whatever the provider does, each semantic constraint ends
+// as pass / violation / unsure with evidence that exists in the submitted code:
+//   - the lab's cost cap is reached         -> unsure (cost_cap), no call is made
+//   - no answer within the time limit       -> unsure (timeout), the request is aborted
+//   - provider error or output off-schema   -> unsure (schema_invalid)
+//   - evidence missing or not in the code   -> unsure (evidence_mismatch)
+// Evidence is checked against the stripped code the model saw and reported with the ORIGINAL line.
+
+import type {
+  ConstraintVerdictResult,
+  EvidenceLine,
+  LlmCallLogRecord,
+  UnsureReason
+} from '../contracts.js';
+import { parseModelText, validateModelOutput, type ModelVerdict } from './schema.js';
+
+export interface ModelCallRequest {
+  readonly system: string;
+  readonly user: string;
+  readonly signal: AbortSignal;
+}
+
+export interface ModelCallResponse {
+  readonly text: string;
+  readonly providerRequestId: string | null;
+  readonly model: string;
+  readonly promptTokens: number;
+  readonly outputTokens: number;
+  readonly costUsd: number;
+}
+
+export interface ModelClient {
+  readonly model: string;
+  call(request: ModelCallRequest): Promise<ModelCallResponse>;
+}
+
+export interface GuardedJudgeInput {
+  readonly client: ModelClient;
+  /** Opaque label for the call log (a submission id or a dataset solution id). */
+  readonly solution: string;
+  readonly system: string;
+  readonly user: string;
+  readonly constraintIds: readonly string[];
+  readonly strippedLines: readonly string[];
+  readonly originalLines: readonly string[];
+  readonly timeoutMs: number;
+  readonly labCostCapUsd?: number;
+  readonly currentLabCostUsd?: number;
+}
+
+export interface GuardedJudgeOutput {
+  readonly verdicts: readonly ConstraintVerdictResult[];
+  /** null when no request was sent (cost cap). */
+  readonly callLog: LlmCallLogRecord | null;
+  readonly costUsd: number;
+}
+
+function unsure(
+  constraintId: string,
+  unsureReason: UnsureReason,
+  reason: string
+): ConstraintVerdictResult {
+  return {
+    constraintId,
+    verdict: 'unsure',
+    evidence: [],
+    decidedBy: 'limit',
+    unsureReason,
+    reason
+  };
+}
+
+function allUnsure(
+  ids: readonly string[],
+  unsureReason: UnsureReason,
+  reason: string
+): ConstraintVerdictResult[] {
+  return ids.map((id) => unsure(id, unsureReason, reason));
+}
+
+const normalize = (s: string): string => s.trim().replace(/\s+/g, ' ');
+
+function checkEvidence(
+  verdict: ModelVerdict,
+  strippedLines: readonly string[],
+  originalLines: readonly string[]
+): EvidenceLine[] | undefined {
+  if (verdict.evidence.length === 0) return undefined;
+  const mapped: EvidenceLine[] = [];
+  for (const ev of verdict.evidence) {
+    const seen = strippedLines[ev.line - 1];
+    const original = originalLines[ev.line - 1];
+    if (seen === undefined || original === undefined) return undefined;
+    if (normalize(seen) === '' || normalize(seen) !== normalize(ev.text)) return undefined;
+    if (!mapped.some((m) => m.line === ev.line)) mapped.push({ line: ev.line, text: original });
+  }
+  return mapped;
+}
+
+function toResult(
+  id: string,
+  verdict: ModelVerdict | undefined,
+  input: GuardedJudgeInput
+): ConstraintVerdictResult {
+  if (!verdict) return unsure(id, 'schema_invalid', 'the model did not answer this constraint');
+  const reasonPart = verdict.reason !== undefined ? { reason: verdict.reason } : {};
+  if (verdict.verdict === 'unsure') {
+    return {
+      constraintId: id,
+      verdict: 'unsure',
+      evidence: [],
+      decidedBy: 'model',
+      unsureReason: 'model_unsure',
+      ...reasonPart
+    };
+  }
+  if (verdict.verdict === 'pass') {
+    return { constraintId: id, verdict: 'pass', evidence: [], decidedBy: 'model', ...reasonPart };
+  }
+  const evidence = checkEvidence(verdict, input.strippedLines, input.originalLines);
+  if (!evidence) {
+    return unsure(id, 'evidence_mismatch', 'violation evidence does not match the submitted code');
+  }
+  return { constraintId: id, verdict: 'violation', evidence, decidedBy: 'model', ...reasonPart };
+}
+
+const TIMED_OUT = Symbol('timeout');
+
+export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJudgeOutput> {
+  const ids = input.constraintIds;
+  if (ids.length === 0) return { verdicts: [], callLog: null, costUsd: 0 };
+
+  if (input.labCostCapUsd !== undefined && (input.currentLabCostUsd ?? 0) >= input.labCostCapUsd) {
+    return {
+      verdicts: allUnsure(ids, 'cost_cap', 'the lab reached its model cost cap'),
+      callLog: null,
+      costUsd: 0
+    };
+  }
+
+  const prompt = `${input.system}\n\n${input.user}`;
+  const started = Date.now();
+  const baseLog = {
+    timestamp: new Date(started).toISOString(),
+    solution: input.solution,
+    constraintsSent: [...ids],
+    prompt,
+    model: input.client.model
+  };
+
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(TIMED_OUT);
+    }, input.timeoutMs);
+  });
+
+  let response: ModelCallResponse | typeof TIMED_OUT;
+  try {
+    response = await Promise.race([
+      input.client.call({ system: input.system, user: input.user, signal: controller.signal }),
+      timeout
+    ]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      verdicts: allUnsure(ids, 'schema_invalid', `no valid model output: ${message}`),
+      callLog: {
+        ...baseLog,
+        providerRequestId: null,
+        promptTokens: 0,
+        outputTokens: 0,
+        latencyMs: Date.now() - started,
+        estimatedCostUsd: 0,
+        error: message
+      },
+      costUsd: 0
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (response === TIMED_OUT) {
+    return {
+      verdicts: allUnsure(ids, 'timeout', `no model answer within ${String(input.timeoutMs)} ms`),
+      callLog: {
+        ...baseLog,
+        providerRequestId: null,
+        promptTokens: 0,
+        outputTokens: 0,
+        latencyMs: Date.now() - started,
+        estimatedCostUsd: 0,
+        error: 'timeout'
+      },
+      costUsd: 0
+    };
+  }
+
+  const callLog: LlmCallLogRecord = {
+    ...baseLog,
+    model: response.model,
+    providerRequestId: response.providerRequestId,
+    promptTokens: response.promptTokens,
+    outputTokens: response.outputTokens,
+    latencyMs: Date.now() - started,
+    estimatedCostUsd: response.costUsd,
+    rawResponse: response.text
+  };
+
+  const parsed = parseModelText(response.text);
+  const validated = parsed.ok ? validateModelOutput(parsed.value, ids) : undefined;
+  if (!validated?.ok) {
+    const why = validated ? validated.error : 'output is not JSON';
+    return {
+      verdicts: allUnsure(ids, 'schema_invalid', `model output failed the schema: ${why}`),
+      callLog: { ...callLog, error: `schema_invalid: ${why}` },
+      costUsd: response.costUsd
+    };
+  }
+
+  const byId = new Map(validated.verdicts.map((v) => [v.constraint, v]));
+  return {
+    verdicts: ids.map((id) => toResult(id, byId.get(id), input)),
+    callLog,
+    costUsd: response.costUsd
+  };
+}
