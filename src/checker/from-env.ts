@@ -1,9 +1,6 @@
 // Builds the model client and the constraint checker from the host environment, so the CLI and
 // the worker read the same settings. The API key is read here, on the host, and handed to the
 // client only: it is never passed to the C++ sandbox.
-//
-// Worker wiring (TV1): replace the stub checker in src/worker.ts with
-//   checkConstraints: await createCheckerFromEnv()
 
 import type { ConstraintCheckerFn } from '../contracts.js';
 import { createGeminiClient, pricingForModel } from './gemini-client.js';
