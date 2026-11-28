@@ -1,22 +1,10 @@
 import { loadDotEnvIfPresent } from './config/env.js';
-import type { ConstraintCheckerFn, SandboxJudgeFn } from './contracts.js';
+import type { ConstraintCheckerFn } from './contracts.js';
 import { SqliteStore } from './db/sqlite-store.js';
 import { startWorkerLoop } from './queue/worker-loop.js';
+import { judgeCpp } from './sandbox/runner.js';
 
-// TV1 INTEGRATION POINT:
-// After TV1 (feat/sandbox-deploy) and TV3 (feat/checker-llm) merge into main,
-// replace these default stubs with imports from './sandbox/runner.js' and './checker/pipeline.js'.
-const defaultStubJudge: SandboxJudgeFn = (request) => {
-  return Promise.resolve({
-    verdict: 'AC',
-    testResults: request.tests.map((t) => ({
-      testIndex: t.testIndex,
-      verdict: 'AC',
-      timeMs: 1
-    }))
-  });
-};
-
+// TV3 integration point: replace this checker stub with the real checker pipeline after merge.
 const defaultStubChecker: ConstraintCheckerFn = (request) => {
   return Promise.resolve({
     verdicts: request.constraints.map((c) => ({
@@ -47,7 +35,7 @@ function startWorker(): void {
   const store = new SqliteStore(dbPath);
   const handle = startWorkerLoop({
     store,
-    judgeCpp: defaultStubJudge,
+    judgeCpp,
     checkConstraints: defaultStubChecker,
     labCostCapUsd,
     modelOff,
