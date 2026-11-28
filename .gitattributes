@@ -1,0 +1,8 @@
+# Keep every text file LF in the working tree on every OS (Prettier enforces endOfLine=lf).
+* text=auto eol=lf
+
+# The published dev set must stay byte-for-byte identical (SHA-256 checked by the marker).
+eval/dev-set/** -text
+
+*.wasm binary
+*.png binary
