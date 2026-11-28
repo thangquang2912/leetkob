@@ -11,6 +11,7 @@ export default tseslint.config(
       'eval/dev-set/**',
       'eval/custom-cases/**',
       'eval/runs/**',
+      'sandbox/entrypoint.mjs',
       'test/sandbox/attacks/**',
       'web/**'
     ]
