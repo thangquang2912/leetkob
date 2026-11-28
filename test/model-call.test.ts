@@ -17,7 +17,7 @@ afterEach(() => {
 function geminiBody(text: string): unknown {
   return {
     responseId: 'resp-abc123',
-    modelVersion: 'gemini-2.5-flash',
+    modelVersion: 'gemini-3.1-flash-lite',
     usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100, thoughtsTokenCount: 300 },
     candidates: [{ content: { parts: [{ text }] } }]
   };
@@ -41,7 +41,7 @@ describe('Gemini client', () => {
     const first = seen[0];
     if (!first) return;
     expect(first.url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'
     );
     expect(first.url).not.toContain('test-key-not-real');
     expect((first.init.headers as Record<string, string>)['x-goog-api-key']).toBe(
@@ -58,12 +58,12 @@ describe('Gemini client', () => {
     expect(out).toEqual({
       text: '{"verdicts":[]}',
       providerRequestId: 'resp-abc123',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.1-flash-lite',
       promptTokens: 1000,
       outputTokens: 400,
-      costUsd: estimateCostUsd({ inputPerMTok: 0.3, outputPerMTok: 2.5 }, 1000, 400)
+      costUsd: estimateCostUsd({ inputPerMTok: 0.25, outputPerMTok: 1.5 }, 1000, 400)
     });
-    expect(out.costUsd).toBeCloseTo(0.0013, 8);
+    expect(out.costUsd).toBeCloseTo(0.00085, 8);
   });
 
   it('retries a 429 and then succeeds', async () => {
@@ -147,6 +147,14 @@ describe('Gemini client', () => {
   });
 
   it('prices each Gemini model by its own list price', () => {
+    expect(pricingForModel('gemini-3.1-flash-lite')).toEqual({
+      inputPerMTok: 0.25,
+      outputPerMTok: 1.5
+    });
+    expect(pricingForModel('gemini-3.5-flash-lite')).toEqual({
+      inputPerMTok: 0.3,
+      outputPerMTok: 2.5
+    });
     expect(pricingForModel('gemini-2.5-flash')).toEqual({ inputPerMTok: 0.3, outputPerMTok: 2.5 });
     expect(pricingForModel('gemini-2.5-flash-lite')).toEqual({
       inputPerMTok: 0.1,

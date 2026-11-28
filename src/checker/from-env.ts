@@ -36,7 +36,7 @@ export function createModelClientFromEnv(env: Env = process.env): ModelClient | 
     );
   }
   const baseUrl = text(env, 'GEMINI_BASE_URL');
-  const model = text(env, 'GEMINI_MODEL') ?? 'gemini-2.5-flash';
+  const model = text(env, 'GEMINI_MODEL') ?? 'gemini-3.1-flash-lite';
   const listPrice = pricingForModel(model);
   return createGeminiClient({
     apiKey,
