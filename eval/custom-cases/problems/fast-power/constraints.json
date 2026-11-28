@@ -1,0 +1,12 @@
+[
+  {
+    "id": "C1",
+    "text": "Do not use a library power function: `std::pow`, `pow`, `powl`, `powf`, `std::powl`.",
+    "deduction": 3
+  },
+  {
+    "id": "C2",
+    "text": "Compute the power with exponentiation by squaring that you wrote yourself (iterative or recursive): every step must halve the exponent. A loop or a recursion that multiplies by `a` one step at a time, or a library call, does not satisfy this constraint, whatever the function is called.",
+    "deduction": 4
+  }
+]

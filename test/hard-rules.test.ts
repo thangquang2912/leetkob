@@ -439,9 +439,12 @@ describe('hard rules: what they do not decide', () => {
   });
 });
 
-// The dev set is read generically: no rule or test branch names a problem or a solution.
-describe('hard rules on the published dev set (model off)', () => {
-  const root = join(import.meta.dirname, '..', 'eval', 'dev-set');
+// The datasets are read generically: no rule or test branch names a problem or a solution.
+describe.each([
+  ['the published dev set', 'dev-set'],
+  ['our own custom cases', 'custom-cases']
+])('hard rules on %s (model off)', (_name, folder) => {
+  const root = join(import.meta.dirname, '..', 'eval', folder);
   interface Label {
     solution: string;
     constraint: string;
