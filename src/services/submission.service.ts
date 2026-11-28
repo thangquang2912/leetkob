@@ -1,0 +1,167 @@
+import type {
+  EnqueueSubmissionOutput,
+  SqliteStore,
+  StoredConstraintVerdict,
+  SubmissionRecord
+} from '../db/sqlite-store.js';
+import type { Principal } from '../types.js';
+import { type StudentSubmissionDto, toStudentSubmissionDto } from '../utils/student-mapper.js';
+import { asRecord, readNonEmptyString, UUID_REGEX } from '../utils/validation.js';
+import type { ServiceResult } from './types.js';
+
+export const MAX_SUBMISSION_BYTES = 65_536; // FAQ-05: 64 KB source limit
+
+export interface TaSubmissionDto extends SubmissionRecord {
+  readonly studentUsername: string;
+  readonly constraintVerdicts: readonly StoredConstraintVerdict[];
+}
+
+export function submitLabSolution(
+  store: SqliteStore,
+  principal: Principal,
+  rawLabId: string,
+  rawBody: unknown
+): ServiceResult<EnqueueSubmissionOutput> {
+  if (!UUID_REGEX.test(rawLabId)) {
+    return {
+      ok: false,
+      slug: 'invalid-lab-id',
+      detail: "Path parameter 'labId' must be a valid UUID."
+    };
+  }
+  const normalizedLabId = rawLabId.toLowerCase();
+  const lab = store.getLabDetail(normalizedLabId);
+  if (!lab || !principal.classIds.includes(lab.classId)) {
+    return {
+      ok: false,
+      slug: 'lab-not-found',
+      detail: `No accessible lab found for ID '${normalizedLabId}'.`
+    };
+  }
+
+  const body = asRecord(rawBody);
+  const sourceCode = body ? readNonEmptyString(body, 'sourceCode') : undefined;
+  if (!sourceCode) {
+    return { ok: false, slug: 'invalid-request', detail: "Field 'sourceCode' is required." };
+  }
+
+  if (Buffer.byteLength(sourceCode, 'utf8') > MAX_SUBMISSION_BYTES) {
+    return {
+      ok: false,
+      slug: 'submission-too-large',
+      detail: 'Submission source code exceeds the 64 KB limit (FAQ-05).'
+    };
+  }
+
+  if (lab.deadline !== null && Date.now() > Date.parse(lab.deadline)) {
+    return {
+      ok: false,
+      slug: 'deadline-passed',
+      detail: 'This lab is past its submission deadline (FAQ-03).'
+    };
+  }
+
+  const created = store.createSubmissionAndEnqueueJob({
+    labId: lab.labId,
+    studentId: principal.userId,
+    sourceCode
+  });
+
+  return { ok: true, data: created };
+}
+
+export function listSubmissionsForLab(
+  store: SqliteStore,
+  principal: Principal,
+  rawLabId: string
+): ServiceResult<readonly (StudentSubmissionDto | TaSubmissionDto)[]> {
+  if (!UUID_REGEX.test(rawLabId)) {
+    return {
+      ok: false,
+      slug: 'invalid-lab-id',
+      detail: "Path parameter 'labId' must be a valid UUID."
+    };
+  }
+  const normalizedLabId = rawLabId.toLowerCase();
+  const lab = store.getLabDetail(normalizedLabId);
+  if (!lab || !principal.classIds.includes(lab.classId)) {
+    return {
+      ok: false,
+      slug: 'lab-not-found',
+      detail: `No accessible lab found for ID '${normalizedLabId}'.`
+    };
+  }
+
+  if (principal.role === 'student') {
+    const ownSubs = store.listSubmissionsByLab(normalizedLabId, principal.userId);
+    const reviewDetails = store.listReviewQueueDetailsByLab(normalizedLabId);
+    return {
+      ok: true,
+      data: ownSubs.map((sub) => toStudentSubmissionDto(sub, lab, reviewDetails))
+    };
+  }
+
+  const allSubs = store.listSubmissionsByLab(normalizedLabId);
+  return {
+    ok: true,
+    data: allSubs.map((sub) => ({
+      ...sub,
+      studentUsername: store.getUserById(sub.studentId)?.username ?? sub.studentId,
+      constraintVerdicts: store.listConstraintVerdictsBySubmission(sub.submissionId)
+    }))
+  };
+}
+
+export function getSubmissionForPrincipal(
+  store: SqliteStore,
+  principal: Principal,
+  rawSubmissionId: string
+): ServiceResult<StudentSubmissionDto | TaSubmissionDto> {
+  if (!UUID_REGEX.test(rawSubmissionId)) {
+    return {
+      ok: false,
+      slug: 'invalid-request',
+      detail: "Path parameter 'submissionId' must be a valid UUID."
+    };
+  }
+
+  const normalizedId = rawSubmissionId.toLowerCase();
+  const sub = store.getSubmissionById(normalizedId);
+  if (!sub) {
+    return {
+      ok: false,
+      slug: 'submission-not-found',
+      detail: `No accessible submission found for ID '${normalizedId}'.`
+    };
+  }
+
+  const lab = store.getLabDetail(sub.labId);
+  if (!lab || !principal.classIds.includes(lab.classId)) {
+    return {
+      ok: false,
+      slug: 'submission-not-found',
+      detail: `No accessible submission found for ID '${sub.submissionId}'.`
+    };
+  }
+
+  if (principal.role === 'student') {
+    if (sub.studentId !== principal.userId) {
+      return {
+        ok: false,
+        slug: 'submission-not-found',
+        detail: `No accessible submission found for ID '${sub.submissionId}'.`
+      };
+    }
+    const reviewDetails = store.listReviewQueueDetailsByLab(lab.labId);
+    return { ok: true, data: toStudentSubmissionDto(sub, lab, reviewDetails) };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...sub,
+      studentUsername: store.getUserById(sub.studentId)?.username ?? sub.studentId,
+      constraintVerdicts: store.listConstraintVerdictsBySubmission(sub.submissionId)
+    }
+  };
+}
