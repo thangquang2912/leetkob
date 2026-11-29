@@ -4,7 +4,7 @@ This file tracks assistant usage across project milestones (`PA#2`–`PA#5`), in
 
 ## Model Provider, Data Privacy & Cost Declaration
 
-- **Product LLM feature (PA#3 deployment)**: Google Gemini (`gemini-3.1-flash-lite`), with a **$1.00 USD per-lab** estimated-cost cap enforced by the worker. The original committed dev-set run used `gemini-2.5-flash-lite`; see its recorded quota failures and unchanged metrics in `eval/runs/pa3-dev-run`.
+- **Product LLM feature (PA#3 deployment)**: Google Gemini (`gemini-3.1-flash-lite`), with a **$1.00 USD per-lab** estimated-cost cap enforced by the worker (`80 × (1,200 × $0.25 + 250 × $1.50) / 1,000,000 = $0.054 USD` for 80 submissions at our expected prompt/output token budget, matching [README.md](README.md)). The original committed dev-set run used `gemini-2.5-flash-lite`; see its recorded quota failures and unchanged metrics in `eval/runs/pa3-dev-run`.
 - **Data leaving our system**: The lab statement, TA constraints, and `Accepted` C++ source without submission/account metadata. The code stripper removes comments and blanks string contents before a model call, so identity in those locations is removed; student identifiers written as C++ variable or function names are not currently anonymized. Students are informed at submission time.
 - **PA#2 model cost**: **$0.00 USD** (all PA#2 endpoints and contract tests run against deterministic in-memory fixtures; no live LLM calls are made in unit/contract tests or CI).
 

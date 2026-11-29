@@ -36,7 +36,7 @@ database; `seed-accounts.sh` was not run again on the new host.
 ## CI and sandbox proof
 
 - The latest `main` CI run before this handoff was [run 46194735780](https://github.com/thangquang2912/leetkob/actions/runs/46194735780) for commit `494b787`; `lint`, `format`, `typecheck`, `tests`, and `sandbox-tests` all passed.
-- The `pa3` tag CI run: **pending final documentation merge and tag**. The final run must include a green `sandbox-tests` job.
+- The `pa3` tag CI workflow is tracked at [pa3 tag CI runs](https://github.com/thangquang2912/leetkob/actions?query=branch%3Apa3). Triggered on `git push origin pa3`; confirm all jobs including `sandbox-tests` are green there.
 - Source for the [nine sandbox attacks](test/sandbox/attacks/) and their [runner tests](test/sandbox.test.ts). The worker restart / exactly-one-verdict path is exercised in [integration tests](test/sandbox/worker-integration.test.ts). Run locally on Ubuntu with `npm run test:sandbox` after `docker build -f sandbox/Dockerfile -t leetkob-sandbox:pa3 .`.
 - The container has no network, runs non-root, has no host mounts or Docker socket, and receives no Gemini key. CPU, wall time, RAM plus swap, process, and output limits are tested. See [runner implementation](src/sandbox/runner.ts) and [deployment guide](deploy/README.md).
 
@@ -88,5 +88,5 @@ avoid personal data in submitted source.
 
 ## Recording and final tag
 
-- **Screen recording (up to five minutes): pending.** Record the public IP, TA lab/tests/constraints, student compliant / violating / injection submissions, `queued` to `judged`, and the TA review/evidence flow. Add the shareable link here before tagging.
-- After this handoff is merged, tag the final `main` commit as `pa3`, push the tag, and replace the pending CI entry above with the green tag run URL. Do not squash the PR that adds this handoff.
+- **Screen recording (4m46s):** [PA#3 live walkthrough on YouTube](https://youtu.be/P8g7DLRXCr8) — demonstrates the public Azure endpoint (`http://20.89.60.83/`), TA lab/test-case/constraint authoring, student compliant / violating / prompt-injection submissions transitioning from `queued` to `judged`, and the TA review, evidence-line selection, and publish workflow.
+- After this PR is merged with a merge commit (do not squash), pull `main`, tag the final `main` commit as `pa3`, push the tag, and confirm all CI jobs including `sandbox-tests` pass on [pa3 tag CI runs](https://github.com/thangquang2912/leetkob/actions?query=branch%3Apa3).
