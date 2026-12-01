@@ -177,6 +177,47 @@ describe('guarded model call: anything that fails the schema becomes unsure', ()
     ]);
   });
 
+  it("matches C++ '\\n' evidence lines even when model JSON decodes a control escape, while rejecting wrong line numbers", async () => {
+    const originalWithNewline = ['int main() {', "  cout << total << '\\n';", '}'];
+    const rawMatched =
+      '{"verdicts":[{"constraint":"C2","verdict":"violation","evidence":[{"line":2,"text":"cout << total << \'\\n\';"}]}]}';
+    const rawWrongLine =
+      '{"verdicts":[{"constraint":"C2","verdict":"violation","evidence":[{"line":1,"text":"cout << total << \'\\n\';"}]}]}';
+    const okOut = await guardedJudge(
+      input(
+        fakeClient(() => reply(rawMatched)),
+        {
+          constraintIds: ['C2'],
+          strippedLines: originalWithNewline,
+          originalLines: originalWithNewline
+        }
+      )
+    );
+    expect(okOut.verdicts).toEqual([
+      {
+        constraintId: 'C2',
+        verdict: 'violation',
+        evidence: [{ line: 2, text: originalWithNewline[1] }],
+        decidedBy: 'model'
+      }
+    ]);
+
+    const badOut = await guardedJudge(
+      input(
+        fakeClient(() => reply(rawWrongLine)),
+        {
+          constraintIds: ['C2'],
+          strippedLines: originalWithNewline,
+          originalLines: originalWithNewline
+        }
+      )
+    );
+    expect(badOut.verdicts[0]).toMatchObject({
+      verdict: 'unsure',
+      unsureReason: 'evidence_mismatch'
+    });
+  });
+
   it('a model "unsure" stays unsure with its own reason', async () => {
     const raw = JSON.stringify({
       verdicts: [
