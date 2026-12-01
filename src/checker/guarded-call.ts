@@ -79,6 +79,8 @@ function allUnsure(
 }
 
 const normalize = (s: string): string => s.trim().replace(/\s+/g, ' ');
+const normalizeJsonControlEscapes = (s: string): string =>
+  normalize(s.replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
 
 function checkEvidence(
   verdict: ModelVerdict,
@@ -91,7 +93,11 @@ function checkEvidence(
     const seen = strippedLines[ev.line - 1];
     const original = originalLines[ev.line - 1];
     if (seen === undefined || original === undefined) return undefined;
-    if (normalize(seen) === '' || normalize(seen) !== normalize(ev.text)) return undefined;
+    const seenNorm = normalize(seen);
+    if (seenNorm === '') return undefined;
+    if (seenNorm !== normalize(ev.text) && seenNorm !== normalizeJsonControlEscapes(ev.text)) {
+      return undefined;
+    }
     if (!mapped.some((m) => m.line === ev.line)) mapped.push({ line: ev.line, text: original });
   }
   return mapped;

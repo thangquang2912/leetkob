@@ -1,0 +1,4 @@
+# Require owner sign-off on CI gates, tests, and evaluation datasets/labels.
+/.github/ @thangquang2912
+/test/ @thangquang2912
+/eval/ @thangquang2912
