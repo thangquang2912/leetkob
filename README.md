@@ -55,6 +55,7 @@ All variables in [`.env.example`](./.env.example) are committed without values. 
 ### Model Provider, Spending Cap & Cost per Lab
 
 - **Deployed model**: Google Gemini Developer API — `gemini-3.1-flash-lite`, configured only on the worker through `/etc/leetkob/worker.env`. `MODEL_OFF=1` disables all model calls.
+- **Model host (for held-out marking proxy)**: `generativelanguage.googleapis.com` (HTTPS over port `443`, default base URL `https://generativelanguage.googleapis.com`, configurable via `GEMINI_BASE_URL`).
 - **Per-lab guardrail**: `LAB_COST_CAP_USD=1` in the worker environment. The checker records estimated token cost per call and returns `unsure` when a limit prevents a decision. See [`PA3.md`](./PA3.md) for the real dev-set run and deployment evidence.
 - **Estimated cost per lab (80 Accepted submissions)**: at 1,200 input and 250 output tokens per call, `80 × (1,200 × $0.25 + 250 × $1.50) / 1,000,000 = $0.054` at the [published paid text rates](https://ai.google.dev/gemini-api/docs/pricing) as of November 2026. Thinking tokens count as output, so real usage may be higher; hard rules avoid some calls. The free tier, when available, bills $0 for those calls. Azure VM charges are separate.
 - **PA#2 model cost**: **$0.00 USD**. In PA#2, both local checks and GitHub Actions CI run strictly against deterministic in-memory seed data with zero external model calls.
@@ -92,4 +93,11 @@ The Ubuntu VM deployment, service files, test accounts, health checks, and relea
 are documented in [`deploy/README.md`](./deploy/README.md). The public PA#3 handoff is
 [`PA3.md`](./PA3.md). Docker sandbox tests run separately with `npm run test:sandbox`; the
 GitHub Actions `sandbox-tests` job builds the image and runs those attacks on each PR, `main`,
-and the `pa3` tag.
+and the `pa3` / `pa4` tags.
+
+In addition, the GitHub Actions `eval` job runs the built checker with the live model secret
+(`GEMINI_API_KEY`) against both `eval/dev-set` and `eval/custom-cases` and enforces `eval.mjs`
+exit code `0` as a required gate on `main` (fork PRs without repository secrets fail the `eval`
+gate safely after an offline `MODEL_OFF=1` check until reviewed on an internal branch).
+[`.github/CODEOWNERS`](./.github/CODEOWNERS) requires owner review for changes under `.github/`,
+`test/`, and `eval/`.

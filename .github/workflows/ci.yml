@@ -7,6 +7,7 @@ on:
     tags:
       - pa2
       - pa3
+      - pa4
   pull_request:
     branches:
       - main
@@ -93,3 +94,77 @@ jobs:
         run: docker build -f sandbox/Dockerfile -t leetkob-sandbox:pa3 .
       - name: Run sandbox attack tests
         run: npm run test:sandbox
+
+  eval:
+    name: eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build checker
+        run: npm run build:api
+      - name: Require repository model secret (fail safely on fork PRs)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GEMINI_API_KEY:-}" ]; then
+            echo "::error::GEMINI_API_KEY secret is unavailable (e.g., pull request from a fork). Running offline MODEL_OFF=1 schema sanity check, then failing gate until a maintainer runs eval on an internal branch."
+            mkdir -p tmp-out/eval
+            MODEL_OFF=1 node dist/cli/checker.js --data eval/custom-cases --out tmp-out/eval/fork-custom-off.jsonl
+            node -e "import('node:fs').then(fs => { const lines = fs.readFileSync('tmp-out/eval/fork-custom-off.jsonl', 'utf8').trim().split('\n'); if (lines.length === 0) process.exit(1); for (const l of lines) JSON.parse(l); })"
+            exit 1
+          fi
+      - name: Run real-model eval on published dev set
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.1-flash-lite' }}
+          GEMINI_BASE_URL: ${{ vars.GEMINI_BASE_URL }}
+          GEMINI_THINKING_BUDGET: ${{ vars.GEMINI_THINKING_BUDGET || '1024' }}
+          LAB_COST_CAP_USD: ${{ vars.LAB_COST_CAP_USD || '1' }}
+        run: |
+          set -euo pipefail
+          mkdir -p tmp-out/eval
+          MODEL_OFF=0 node dist/cli/checker.js \
+            --data eval/dev-set \
+            --concurrency 2 \
+            --out tmp-out/eval/dev-predictions.jsonl \
+            --call-log tmp-out/eval/dev-call-log.jsonl
+          node eval/dev-set/eval.mjs \
+            --data eval/dev-set \
+            --predictions tmp-out/eval/dev-predictions.jsonl \
+            --json tmp-out/eval/dev-summary.json | tee tmp-out/eval/dev-report.txt
+      - name: Run real-model eval on team custom cases
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.1-flash-lite' }}
+          GEMINI_BASE_URL: ${{ vars.GEMINI_BASE_URL }}
+          GEMINI_THINKING_BUDGET: ${{ vars.GEMINI_THINKING_BUDGET || '1024' }}
+          LAB_COST_CAP_USD: ${{ vars.LAB_COST_CAP_USD || '1' }}
+        run: |
+          set -euo pipefail
+          mkdir -p tmp-out/eval
+          MODEL_OFF=0 node dist/cli/checker.js \
+            --data eval/custom-cases \
+            --concurrency 2 \
+            --out tmp-out/eval/custom-predictions.jsonl \
+            --call-log tmp-out/eval/custom-call-log.jsonl
+          node eval/dev-set/eval.mjs \
+            --data eval/custom-cases \
+            --predictions tmp-out/eval/custom-predictions.jsonl \
+            --json tmp-out/eval/custom-summary.json | tee tmp-out/eval/custom-report.txt
+      - name: Upload eval run reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: tmp-out/eval/
+          if-no-files-found: ignore
