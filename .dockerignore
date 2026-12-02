@@ -4,6 +4,7 @@ dist
 .github
 .env
 .env.*
+marking.env
 data
 tmp-out
 coverage
