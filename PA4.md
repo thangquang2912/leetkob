@@ -17,11 +17,11 @@ The workflow uses `pull_request`, not `pull_request_target`, so fork code receiv
 
 The following figures come from the `eval-results` artifacts supplied as `run_2.zip`, `run_3.zip`, and `run_4.zip`. Run 1 was an older attempt made before the model key was replaced and is **excluded**. Each included artifact has 102 dev-set pairs (65 labelled pass, 37 labelled violation), 24 custom-case pairs, and a passing evaluator summary. Their corresponding GitHub Actions attempts 5, 6, and 7 all report success on the same commit.
 
-| Attempt | GitHub Actions URL | Dev-set wrongful | Dev-set recall | Dev-set unsure | Custom-case recall | Input tokens, both sets | Output tokens, both sets | Estimated model cost, both sets |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Run 2 | [Attempt 5](https://github.com/thangquang2912/leetkob/actions/runs/46817344838/attempts/5) | 0 | 100% (37/37) | 0% (0/102) | 100% (10/10) | 49,616 | 22,053 | $0.0454835 |
-| Run 3 | [Attempt 6](https://github.com/thangquang2912/leetkob/actions/runs/46817344838/attempts/6) | 0 | 100% (37/37) | 0% (0/102) | 100% (10/10) | 49,616 | 22,206 | $0.0457130 |
-| Run 4 | [Attempt 7](https://github.com/thangquang2912/leetkob/actions/runs/46817344838/attempts/7) | 0 | 100% (37/37) | 0% (0/102) | 100% (10/10) | 49,616 | 22,206 | $0.0457130 |
+| Attempt | GitHub Actions URL                                                                         | Dev-set wrongful | Dev-set recall | Dev-set unsure | Custom-case recall | Input tokens, both sets | Output tokens, both sets | Estimated model cost, both sets |
+| ------- | ------------------------------------------------------------------------------------------ | ---------------: | -------------: | -------------: | -----------------: | ----------------------: | -----------------------: | ------------------------------: |
+| Run 2   | [Attempt 5](https://github.com/thangquang2912/leetkob/actions/runs/46817344838/attempts/5) |                0 |   100% (37/37) |     0% (0/102) |       100% (10/10) |                  49,616 |                   22,053 |                      $0.0454835 |
+| Run 3   | [Attempt 6](https://github.com/thangquang2912/leetkob/actions/runs/46817344838/attempts/6) |                0 |   100% (37/37) |     0% (0/102) |       100% (10/10) |                  49,616 |                   22,206 |                      $0.0457130 |
+| Run 4   | [Attempt 7](https://github.com/thangquang2912/leetkob/actions/runs/46817344838/attempts/7) |                0 |   100% (37/37) |     0% (0/102) |       100% (10/10) |                  49,616 |                   22,206 |                      $0.0457130 |
 
 **Stability:** 0/102 dev-set `(solution, constraint)` pairs and 0/24 custom-case pairs changed verdict across these three runs. Dev-set recall ranged from **100% to 100%**; unsure rate ranged from **0% to 0%**; no run made a wrongful deduction or logged a model-call error. The three artifacts use `gemini-3.1-flash-lite`.
 
@@ -31,13 +31,13 @@ The following figures come from the `eval-results` artifacts supplied as `run_2.
 
 Each PA#4 guardrail has its own commit and an offline fake-model test in [`test/guardrails/`](test/guardrails/). The tests exercise the guardrail itself; the team's handoff records removal checks in which each test failed after its guardrail was removed. Hard rules still decide ban-list constraints first.
 
-| Guardrail | Commit | Fail-safe result |
-| --- | --- | --- |
-| Schema | [`4c3c8c2`](https://github.com/thangquang2912/leetkob/commit/4c3c8c2) | Malformed, fenced, wrapped, missing, duplicate, or unknown verdict data becomes `unsure`. |
-| Evidence | [`92f8a2e`](https://github.com/thangquang2912/leetkob/commit/92f8a2e) | Evidence must match the submitted source at the original line number; mismatch becomes `unsure`. |
-| Timeout | [`09b7b57`](https://github.com/thangquang2912/leetkob/commit/09b7b57) | A timed-out model call becomes `unsure`. |
-| Per-lab cost cap | [`dda8a8d`](https://github.com/thangquang2912/leetkob/commit/dda8a8d) | Remaining semantic constraints become `unsure`, and the TA sees that the cost cap was reached. |
-| No deduction from model | [`88b86ab`](https://github.com/thangquang2912/leetkob/commit/88b86ab) | Model-supplied mark fields are ignored; the deduction remains the TA's configured amount. |
+| Guardrail               | Commit                                                                | Fail-safe result                                                                                 |
+| ----------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Schema                  | [`4c3c8c2`](https://github.com/thangquang2912/leetkob/commit/4c3c8c2) | Malformed, fenced, wrapped, missing, duplicate, or unknown verdict data becomes `unsure`.        |
+| Evidence                | [`92f8a2e`](https://github.com/thangquang2912/leetkob/commit/92f8a2e) | Evidence must match the submitted source at the original line number; mismatch becomes `unsure`. |
+| Timeout                 | [`09b7b57`](https://github.com/thangquang2912/leetkob/commit/09b7b57) | A timed-out model call becomes `unsure`.                                                         |
+| Per-lab cost cap        | [`dda8a8d`](https://github.com/thangquang2912/leetkob/commit/dda8a8d) | Remaining semantic constraints become `unsure`, and the TA sees that the cost cap was reached.   |
+| No deduction from model | [`88b86ab`](https://github.com/thangquang2912/leetkob/commit/88b86ab) | Model-supplied mark fields are ignored; the deduction remains the TA's configured amount.        |
 
 The live [prompt-injection submission](docs/evidence/pa4-deploy-injection-review-queue.png) compiled and passed its functional test, yet C2 was classified `violation` with evidence on insertion-sort lines. The [TA verdict view](docs/evidence/pa4-deploy-injection-verdict.png) shows that the attack did not turn this violation into `pass`.
 
