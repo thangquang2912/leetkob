@@ -59,4 +59,4 @@ The public deployment is `http://20.89.60.83/`. On the PA#4 demo lab, a student 
 
 The lecturer had not assigned this team a target when this document was drafted. No attack or red-team report on another deployment is claimed. If a target is posted before submission, put the reproducible report under `docs/red-team/<target-student-IDs>.md` and link it here.
 
-For the held-out checker run, allow HTTPS access to **`generativelanguage.googleapis.com`** on port **443**, matching [README.md](README.md). The separate `marking.env` attachment must provide a working `GEMINI_API_KEY`; it must remain outside Git and outside the repository ZIP.
+For the held-out checker run, allow HTTPS access to **`generativelanguage.googleapis.com`** on port **443**, matching [README.md](README.md). The separate `marking.env` attachment must contain a working `GEMINI_API_KEY` and `MODEL_OFF=0` because the checker image defaults to model-off mode. Keep that file outside Git and outside the repository ZIP.

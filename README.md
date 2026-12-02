@@ -89,6 +89,11 @@ per-problem configuration. For a real-model CLI run, set `MODEL_OFF=0` and suppl
 the trusted checker process, never to the untrusted C++ sandbox. The committed real-model run and
 its unedited evaluator output are in [`eval/runs/pa3-dev-run`](./eval/runs/pa3-dev-run/README.md).
 
+For the PA#4 held-out run, supply `marking.env` as a separate Classroom attachment beside the
+repository ZIP, never inside the ZIP or Git. The checker image defaults to `MODEL_OFF=1`, so the
+file needs both `GEMINI_API_KEY=<a valid grading key>` and `MODEL_OFF=0` on separate lines. Use this
+environment file only with the trusted checker container, never the student C++ sandbox.
+
 The Ubuntu VM deployment, service files, test accounts, health checks, and release instructions
 are documented in [`deploy/README.md`](./deploy/README.md). The public PA#3 handoff is
 [`PA3.md`](./PA3.md). Docker sandbox tests run separately with `npm run test:sandbox`; the
