@@ -188,11 +188,13 @@ async function callWithTimeout(
   input: GuardedJudgeInput
 ): Promise<ModelCallResponse | typeof TIMED_OUT> {
   const controller = new AbortController();
-  let timedOut = false;
+  // An object, not a `let`: the flag is set inside the timer callback, which control-flow
+  // analysis cannot see, so a plain boolean reads as "always false" to the linter.
+  const state = { timedOut: false };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
     timer = setTimeout(() => {
-      timedOut = true;
+      state.timedOut = true;
       resolve(TIMED_OUT);
       controller.abort();
     }, input.timeoutMs);
@@ -203,7 +205,7 @@ async function callWithTimeout(
       timeout
     ]);
   } catch (error) {
-    if (timedOut) return TIMED_OUT;
+    if (state.timedOut) return TIMED_OUT;
     throw error;
   } finally {
     clearTimeout(timer);
