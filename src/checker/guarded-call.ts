@@ -140,6 +140,22 @@ function toResult(
 
 const TIMED_OUT = Symbol('timeout');
 
+const usd = (value: number): string => `$${value.toFixed(2)}`;
+
+/**
+ * Guardrail 4. Once the lab has spent its model budget, no call is made: the constraint becomes
+ * unsure (cost_cap) with a reason the TA reads in the review queue, including the amounts.
+ */
+function costCapReason(input: GuardedJudgeInput): string | undefined {
+  if (input.labCostCapUsd === undefined) return undefined;
+  const spent = input.currentLabCostUsd ?? 0;
+  if (spent < input.labCostCapUsd) return undefined;
+  return (
+    `Lab model cost cap reached (${usd(spent)} spent, cap ${usd(input.labCostCapUsd)}): ` +
+    'the model was not called for this constraint. Review it by hand.'
+  );
+}
+
 /**
  * Guardrail 3. Runs one model call under a time limit. When the limit is hit the request is
  * aborted and TIMED_OUT is returned — also when the client rejects because of that abort, which a
@@ -175,12 +191,9 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
   const ids = input.constraintIds;
   if (ids.length === 0) return { verdicts: [], callLog: null, costUsd: 0 };
 
-  if (input.labCostCapUsd !== undefined && (input.currentLabCostUsd ?? 0) >= input.labCostCapUsd) {
-    return {
-      verdicts: allUnsure(ids, 'cost_cap', 'the lab reached its model cost cap'),
-      callLog: null,
-      costUsd: 0
-    };
+  const capReason = costCapReason(input);
+  if (capReason !== undefined) {
+    return { verdicts: allUnsure(ids, 'cost_cap', capReason), callLog: null, costUsd: 0 };
   }
 
   const prompt = `${input.system}\n\n${input.user}`;
