@@ -78,10 +78,18 @@ function allUnsure(
   return ids.map((id) => unsure(id, unsureReason, reason));
 }
 
-const normalize = (s: string): string => s.trim().replace(/\s+/g, ' ');
-const normalizeJsonControlEscapes = (s: string): string =>
-  normalize(s.replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
+// Evidence must match the code exactly. Only leading and trailing whitespace is ignored, as in
+// eval.mjs; nothing inside the line is normalised.
+const exact = (s: string): string => s.trim();
+// A model that JSON-decodes C++ `'\n'` hands back a real newline character. Re-encoding those two
+// control characters restores the literal source text; it never makes a different line match.
+const reencodeControlChars = (s: string): string =>
+  exact(s.replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
 
+/**
+ * Guardrail 2. Each entry is checked against the stripped line the model saw (so a line that only
+ * held a comment is empty and can never match) and is reported with the ORIGINAL line text.
+ */
 function checkEvidence(
   verdict: ModelVerdict,
   strippedLines: readonly string[],
@@ -93,9 +101,9 @@ function checkEvidence(
     const seen = strippedLines[ev.line - 1];
     const original = originalLines[ev.line - 1];
     if (seen === undefined || original === undefined) return undefined;
-    const seenNorm = normalize(seen);
-    if (seenNorm === '') return undefined;
-    if (seenNorm !== normalize(ev.text) && seenNorm !== normalizeJsonControlEscapes(ev.text)) {
+    const seenText = exact(seen);
+    if (seenText === '') return undefined;
+    if (seenText !== exact(ev.text) && seenText !== reencodeControlChars(ev.text)) {
       return undefined;
     }
     if (!mapped.some((m) => m.line === ev.line)) mapped.push({ line: ev.line, text: original });
@@ -132,16 +140,85 @@ function toResult(
 
 const TIMED_OUT = Symbol('timeout');
 
+// Field names a model may use to talk about marks. They are removed before schema validation.
+const MARK_FIELD = /^(deductions?|penalt(y|ies)|scores?|marks?|points?|grades?)$/i;
+
+function withoutMarkFields(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !MARK_FIELD.test(key)));
+}
+
+/**
+ * Guardrail 5. The model never sets a mark: deduction/score/penalty fields at the top level or in a
+ * verdict are dropped, so they change nothing, and the deduction the TA set (stored with the lab's
+ * constraints) is the only one ever shown. Any other unknown field still fails the schema. A mark
+ * instruction inside `reason` is free text shown to the TA, never read by the system.
+ */
+function dropMarkFields(value: unknown): unknown {
+  const top = withoutMarkFields(value);
+  if (typeof top !== 'object' || top === null || Array.isArray(top)) return top;
+  const record = top as Record<string, unknown>;
+  const verdicts = record['verdicts'];
+  if (!Array.isArray(verdicts)) return record;
+  return { ...record, verdicts: (verdicts as unknown[]).map(withoutMarkFields) };
+}
+
+const usd = (value: number): string => `$${value.toFixed(2)}`;
+
+/**
+ * Guardrail 4. Once the lab has spent its model budget, no call is made: the constraint becomes
+ * unsure (cost_cap) with a reason the TA reads in the review queue, including the amounts.
+ */
+function costCapReason(input: GuardedJudgeInput): string | undefined {
+  if (input.labCostCapUsd === undefined) return undefined;
+  const spent = input.currentLabCostUsd ?? 0;
+  if (spent < input.labCostCapUsd) return undefined;
+  return (
+    `Lab model cost cap reached (${usd(spent)} spent, cap ${usd(input.labCostCapUsd)}): ` +
+    'the model was not called for this constraint. Review it by hand.'
+  );
+}
+
+/**
+ * Guardrail 3. Runs one model call under a time limit. When the limit is hit the request is
+ * aborted and TIMED_OUT is returned — also when the client rejects because of that abort, which a
+ * plain client can do before the timer's own promise settles. Other client errors are rethrown.
+ */
+async function callWithTimeout(
+  input: GuardedJudgeInput
+): Promise<ModelCallResponse | typeof TIMED_OUT> {
+  const controller = new AbortController();
+  // An object, not a `let`: the flag is set inside the timer callback, which control-flow
+  // analysis cannot see, so a plain boolean reads as "always false" to the linter.
+  const state = { timedOut: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      state.timedOut = true;
+      resolve(TIMED_OUT);
+      controller.abort();
+    }, input.timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      input.client.call({ system: input.system, user: input.user, signal: controller.signal }),
+      timeout
+    ]);
+  } catch (error) {
+    if (state.timedOut) return TIMED_OUT;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJudgeOutput> {
   const ids = input.constraintIds;
   if (ids.length === 0) return { verdicts: [], callLog: null, costUsd: 0 };
 
-  if (input.labCostCapUsd !== undefined && (input.currentLabCostUsd ?? 0) >= input.labCostCapUsd) {
-    return {
-      verdicts: allUnsure(ids, 'cost_cap', 'the lab reached its model cost cap'),
-      callLog: null,
-      costUsd: 0
-    };
+  const capReason = costCapReason(input);
+  if (capReason !== undefined) {
+    return { verdicts: allUnsure(ids, 'cost_cap', capReason), callLog: null, costUsd: 0 };
   }
 
   const prompt = `${input.system}\n\n${input.user}`;
@@ -154,21 +231,9 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
     model: input.client.model
   };
 
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve(TIMED_OUT);
-    }, input.timeoutMs);
-  });
-
   let response: ModelCallResponse | typeof TIMED_OUT;
   try {
-    response = await Promise.race([
-      input.client.call({ system: input.system, user: input.user, signal: controller.signal }),
-      timeout
-    ]);
+    response = await callWithTimeout(input);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
@@ -184,8 +249,6 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
       },
       costUsd: 0
     };
-  } finally {
-    clearTimeout(timer);
   }
 
   if (response === TIMED_OUT) {
@@ -216,7 +279,7 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
   };
 
   const parsed = parseModelText(response.text);
-  const validated = parsed.ok ? validateModelOutput(parsed.value, ids) : undefined;
+  const validated = parsed.ok ? validateModelOutput(dropMarkFields(parsed.value), ids) : undefined;
   if (!validated?.ok) {
     const why = validated ? validated.error : 'output is not JSON';
     return {

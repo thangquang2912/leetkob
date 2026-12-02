@@ -68,7 +68,11 @@ export function ReviewItemCard({ item, onDecide }: ReviewItemCardProps) {
           <span className="pill">queue: {item.reason}</span>
           {item.decidedBy ? <span className="pill">by: {item.decidedBy}</span> : null}
           {item.unsureReason ? (
-            <span className="pill pill-unsure">unsure: {item.unsureReason}</span>
+            <span className="pill pill-unsure" title={item.unsureReason}>
+              {item.unsureReason === 'cost_cap'
+                ? 'unsure: lab cost cap reached, model not called'
+                : `unsure: ${item.unsureReason}`}
+            </span>
           ) : null}
         </div>
         <span className="pill pill-violation">Deduction: -{item.deduction ?? 0} pts</span>

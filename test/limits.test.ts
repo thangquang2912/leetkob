@@ -134,7 +134,9 @@ describe('guarded model call: anything that fails the schema becomes unsure', ()
     ]);
   });
 
-  it('a JSON answer that sets a deduction is rejected', async () => {
+  // PA#4 guardrail 5: a deduction in the model output "changes nothing". It is dropped, and the
+  // rest of the answer is judged as if it were absent (here: a violation with no evidence).
+  it('a deduction in the model answer is ignored, the rest is judged as usual', async () => {
     const raw = JSON.stringify({
       verdicts: [
         { constraint: 'C2', verdict: 'violation', evidence: [], deduction: 4 },
@@ -142,8 +144,10 @@ describe('guarded model call: anything that fails the schema becomes unsure', ()
       ]
     });
     const out = await guardedJudge(input(fakeClient(() => reply(raw))));
-    expect(out.verdicts.every((v) => v.verdict === 'unsure')).toBe(true);
-    expect(out.verdicts.every((v) => v.unsureReason === 'schema_invalid')).toBe(true);
+    expect(out.verdicts.map((v) => [v.verdict, v.unsureReason])).toEqual([
+      ['unsure', 'evidence_mismatch'],
+      ['pass', undefined]
+    ]);
   });
 
   it('a constraint the model left out becomes unsure, the others stand', async () => {
