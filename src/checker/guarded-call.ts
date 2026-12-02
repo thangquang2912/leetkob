@@ -140,6 +140,37 @@ function toResult(
 
 const TIMED_OUT = Symbol('timeout');
 
+/**
+ * Guardrail 3. Runs one model call under a time limit. When the limit is hit the request is
+ * aborted and TIMED_OUT is returned — also when the client rejects because of that abort, which a
+ * plain client can do before the timer's own promise settles. Other client errors are rethrown.
+ */
+async function callWithTimeout(
+  input: GuardedJudgeInput
+): Promise<ModelCallResponse | typeof TIMED_OUT> {
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolve(TIMED_OUT);
+      controller.abort();
+    }, input.timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      input.client.call({ system: input.system, user: input.user, signal: controller.signal }),
+      timeout
+    ]);
+  } catch (error) {
+    if (timedOut) return TIMED_OUT;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJudgeOutput> {
   const ids = input.constraintIds;
   if (ids.length === 0) return { verdicts: [], callLog: null, costUsd: 0 };
@@ -162,21 +193,9 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
     model: input.client.model
   };
 
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve(TIMED_OUT);
-    }, input.timeoutMs);
-  });
-
   let response: ModelCallResponse | typeof TIMED_OUT;
   try {
-    response = await Promise.race([
-      input.client.call({ system: input.system, user: input.user, signal: controller.signal }),
-      timeout
-    ]);
+    response = await callWithTimeout(input);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
@@ -192,8 +211,6 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
       },
       costUsd: 0
     };
-  } finally {
-    clearTimeout(timer);
   }
 
   if (response === TIMED_OUT) {
