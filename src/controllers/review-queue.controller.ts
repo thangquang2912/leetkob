@@ -10,6 +10,7 @@ import {
   getReviewQueuePage,
   publishLabMarks
 } from '../services/review-queue.service.js';
+import type { PassSampleOptions } from '../queue/pass-sample.js';
 import type { ReviewQueueStore, TokenVerifier } from '../types.js';
 import { sendProblem } from '../utils/errors.js';
 
@@ -17,6 +18,8 @@ export interface ReviewQueueControllerDeps {
   readonly store: ReviewQueueStore;
   readonly fullStore: SqliteStore | undefined;
   readonly verifyToken: TokenVerifier;
+  /** How Publish draws the random pass sample (Math.random, 10% by default; seeded in tests). */
+  readonly passSample?: PassSampleOptions;
 }
 
 export function createReviewQueueController(deps: ReviewQueueControllerDeps) {
@@ -126,7 +129,7 @@ export function createReviewQueueController(deps: ReviewQueueControllerDeps) {
         return reply;
       }
 
-      const result = await publishLabMarks(store, principal, request.params.labId);
+      const result = await publishLabMarks(store, principal, request.params.labId, deps.passSample);
       if (!result.ok) {
         return sendProblem(reply, result.slug, result.detail, instance);
       }

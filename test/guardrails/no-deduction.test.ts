@@ -160,8 +160,15 @@ describe('guardrail 5: no deduction from the model (through the API)', () => {
       )
     );
     const checkConstraints = await createConstraintChecker({ client: model, timeoutMs: 2_000 });
-    await processNextJob({ store, judgeCpp: acceptAll, checkConstraints, randomFn: () => 0.99 });
+    await processNextJob({ store, judgeCpp: acceptAll, checkConstraints });
 
+    // The first Publish draws the random pass sample (here C1) and is refused; then review all.
+    const firstPublish = await app.inject({
+      method: 'POST',
+      url: `/labs/${labId}/publish`,
+      headers: { authorization: `Bearer ${ta}` }
+    });
+    expect(firstPublish.statusCode).toBe(409);
     const queue = await app.inject({
       method: 'GET',
       url: `/labs/${labId}/review-queue?pageSize=100`,

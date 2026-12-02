@@ -53,8 +53,7 @@ describe('real Docker judge in the durable worker', () => {
         store: workerStore,
         judgeCpp,
         checkConstraints: checker,
-        pollIntervalMs: 20,
-        samplePassRate: 0
+        pollIntervalMs: 20
       };
       const worker = startWorkerLoop(dependencies);
       try {

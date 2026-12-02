@@ -104,8 +104,7 @@ describe('guardrail 4: cost cap per lab', () => {
         store,
         judgeCpp: acceptAll,
         checkConstraints,
-        labCostCapUsd: LAB_CAP,
-        randomFn: () => 0.99
+        labCostCapUsd: LAB_CAP
       });
     }
 

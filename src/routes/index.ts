@@ -5,6 +5,7 @@ import { createLabController } from '../controllers/lab.controller.js';
 import { createReviewQueueController } from '../controllers/review-queue.controller.js';
 import { createSubmissionController } from '../controllers/submission.controller.js';
 import type { SqliteStore } from '../db/sqlite-store.js';
+import type { PassSampleOptions } from '../queue/pass-sample.js';
 import type { ReviewQueueStore, TokenVerifier } from '../types.js';
 import { registerStaticRoutes } from './static.js';
 
@@ -13,6 +14,7 @@ export interface RouteContext {
   readonly fullStore: SqliteStore | undefined;
   readonly verifyToken: TokenVerifier;
   readonly staticDir?: string;
+  readonly passSample?: PassSampleOptions;
 }
 
 export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {

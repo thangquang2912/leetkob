@@ -13,6 +13,7 @@ import {
   parsePaginationFromRawUrl,
   UUID_REGEX
 } from '../utils/validation.js';
+import type { PassSampleOptions } from '../queue/pass-sample.js';
 import type { ServiceResult } from './types.js';
 
 export interface ReviewDecisionResult {
@@ -248,7 +249,8 @@ export async function decideReviewItem(
 export async function publishLabMarks(
   store: SqliteStore,
   principal: Principal,
-  rawLabId: string
+  rawLabId: string,
+  sample?: PassSampleOptions
 ): Promise<ServiceResult<PublishLabResult>> {
   if (!UUID_REGEX.test(rawLabId)) {
     return {
@@ -267,12 +269,16 @@ export async function publishLabMarks(
     };
   }
 
-  const result = store.publishLab(normalizedLabId, principal.userId);
+  const result = store.publishLab(normalizedLabId, principal.userId, sample);
   if (!result.ok) {
+    const drew =
+      result.sampledNow > 0
+        ? `Drew ${String(result.sampledNow)} random pass verdict(s) (10% of passes, rounded up) for review. `
+        : '';
     return {
       ok: false,
       slug: 'publish-blocked',
-      detail: `Cannot publish lab while ${String(result.pendingCount)} queued review item(s) remain unreviewed (FAQ-12).`
+      detail: `${drew}Cannot publish lab while ${String(result.pendingCount)} queued review item(s) remain unreviewed (FAQ-12).`
     };
   }
 

@@ -252,9 +252,7 @@ describe('PA#3 End-to-End API Flow & Human-Gated Review Queue', () => {
       const ran = await processNextJob({
         store,
         judgeCpp: fakeJudge,
-        checkConstraints: fakeChecker,
-        samplePassRate: 0.1,
-        randomFn: () => 0.99
+        checkConstraints: fakeChecker
       });
       expect(ran).toBe(true);
     }
@@ -306,8 +304,9 @@ describe('PA#3 End-to-End API Flow & Human-Gated Review Queue', () => {
     });
     expect(queueRes.statusCode).toBe(200);
     const queueBody = queueRes.json<ReviewQueuePageDto>();
-    // 1 sampled_pass (from compliant C1, rounded up min 1) + 2 violations (violationId) + 2 (injectionId C1+C2) = 5
-    expect(queueBody.total).toBe(5);
+    // Before Publish: 2 violations (violationId) + 2 (injectionId C1+C2) = 4. The worker samples no
+    // pass; the random ceil(10%) of passes is drawn by the server when the TA presses Publish.
+    expect(queueBody.total).toBe(4);
     const violationItem = queueBody.items.find(
       (item) => item.submissionId === violationId && item.constraintId === 'C1'
     );
@@ -339,9 +338,19 @@ describe('PA#3 End-to-End API Flow & Human-Gated Review Queue', () => {
     expect(publishPending.json<ProblemDetails>().type).toBe(
       'https://leetkob.example/problems/publish-blocked'
     );
+    // That refused Publish drew ceil(10% of the 2 pass verdicts) = 1 random pass for review.
+    expect(publishPending.json<ProblemDetails>().detail).toMatch(/Drew 1 random pass verdict/);
+    const queueAfterDraw = await app.inject({
+      method: 'GET',
+      url: `/labs/${lab.labId}/review-queue`,
+      headers: { authorization: `Bearer ${ta1.token}` }
+    });
+    const pendingItems = queueAfterDraw.json<ReviewQueuePageDto>().items;
+    expect(pendingItems).toHaveLength(5);
+    expect(pendingItems.filter((item) => item.reason === 'sampled_pass')).toHaveLength(1);
 
     // 10. TA1 resolves all pending review items (confirming violations on violationId, rejecting injection C2)
-    for (const item of queueBody.items) {
+    for (const item of pendingItems) {
       if (item.submissionId === violationId) {
         const dec = await app.inject({
           method: 'POST',
@@ -682,8 +691,7 @@ describe('PA#3 End-to-End API Flow & Human-Gated Review Queue', () => {
           ],
           callLogs: [],
           totalCostUsd: 0
-        }),
-      samplePassRate: 0
+        })
     });
 
     // Student1 sees own submission without deductions; student2 sees empty list

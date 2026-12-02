@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import {
+  DEFAULT_PASS_SAMPLE_RATE,
+  pickRandomSample,
+  sampleSize,
+  type PassSampleOptions
+} from '../queue/pass-sample.js';
 import type {
   ConstraintDecider,
   ConstraintVerdictKind,
@@ -872,17 +878,6 @@ export class SqliteStore implements ReviewQueueStore {
     });
   }
 
-  hasSampledPassForLab(labId: string): boolean {
-    const row = this.db
-      .prepare(
-        `SELECT 1 AS found FROM review_queue
-         WHERE lab_id = ? AND reason = 'sampled_pass'
-         LIMIT 1`
-      )
-      .get(labId.toLowerCase());
-    return row !== undefined;
-  }
-
   getLabTotalLlmCostUsd(labId: string): number {
     const row = this.db
       .prepare(
@@ -1086,10 +1081,58 @@ export class SqliteStore implements ReviewQueueStore {
     });
   }
 
+  /**
+   * Tops the lab's sample of pass verdicts up to ceil(rate × all pass verdicts), drawing uniformly
+   * among the passes not queued yet, and queues them as pending `sampled_pass` items. Candidates
+   * are listed in submission order, so a seeded draw is reproducible. Returns how many were added.
+   */
+  private topUpPassSample(labId: string, sample: PassSampleOptions): number {
+    const passes = this.db
+      .prepare(
+        `SELECT cv.submission_id, cv.constraint_id,
+                EXISTS (SELECT 1 FROM review_queue rq
+                         WHERE rq.submission_id = cv.submission_id
+                           AND rq.constraint_id = cv.constraint_id) AS queued
+           FROM constraint_verdicts cv
+           JOIN submissions s ON s.submission_id = cv.submission_id
+          WHERE s.lab_id = ? AND cv.verdict = 'pass'
+          ORDER BY s.submitted_at, s.rowid, cv.constraint_id`
+      )
+      .all(labId);
+    const alreadySampledRow = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM review_queue WHERE lab_id = ? AND reason = 'sampled_pass'`
+      )
+      .get(labId);
+    const alreadySampled = alreadySampledRow ? reqNum(alreadySampledRow['cnt'], 'cnt') : 0;
+    const missing = sampleSize(passes.length, sample.rate) - alreadySampled;
+    if (missing <= 0) return 0;
+
+    const candidates = passes
+      .filter((row) => reqNum(row['queued'], 'queued') === 0)
+      .map((row) => ({
+        submissionId: reqStr(row['submission_id'], 'submission_id'),
+        constraintId: reqStr(row['constraint_id'], 'constraint_id')
+      }));
+    const drawn = pickRandomSample(candidates, missing, sample.random);
+    const now = new Date().toISOString();
+    const insert = this.db.prepare(
+      `INSERT INTO review_queue (
+         review_id, lab_id, submission_id, constraint_id, reason,
+         status, ta_verdict, ta_evidence_json, ta_note, reviewed_by, reviewed_at, queued_at
+       ) VALUES (?, ?, ?, ?, 'sampled_pass', 'pending', NULL, NULL, NULL, NULL, NULL, ?)`
+    );
+    for (const pick of drawn) {
+      insert.run(randomUUID().toLowerCase(), labId, pick.submissionId, pick.constraintId, now);
+    }
+    return drawn.length;
+  }
+
   publishLab(
     labId: string,
-    actorId: string
-  ): { ok: true; publishedAt: string } | { ok: false; pendingCount: number } {
+    actorId: string,
+    sample: PassSampleOptions = { rate: DEFAULT_PASS_SAMPLE_RATE, random: Math.random }
+  ): { ok: true; publishedAt: string } | { ok: false; pendingCount: number; sampledNow: number } {
     const normalizedLabId = labId.toLowerCase();
     const normalizedActorId = actorId.toLowerCase();
 
@@ -1106,12 +1149,14 @@ export class SqliteStore implements ReviewQueueStore {
         return { ok: true as const, publishedAt: existingPublishedAt };
       }
 
+      // The human gate: draw the random pass sample first, then refuse while anything is pending.
+      const sampledNow = this.topUpPassSample(normalizedLabId, sample);
       const pendingRow = this.db
         .prepare(`SELECT COUNT(*) AS cnt FROM review_queue WHERE lab_id = ? AND status = 'pending'`)
         .get(normalizedLabId);
       const pendingCount = pendingRow ? reqNum(pendingRow['cnt'], 'cnt') : 0;
       if (pendingCount > 0) {
-        return { ok: false as const, pendingCount };
+        return { ok: false as const, pendingCount, sampledNow };
       }
 
       const now = new Date().toISOString();
