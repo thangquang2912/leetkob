@@ -126,6 +126,8 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
         kind: 'error',
         message: err instanceof Error ? err.message : 'Publish failed'
       });
+      // A refused Publish may have drawn the random pass sample: reload so the TA sees it.
+      await loadLabDetail();
     }
   };
 

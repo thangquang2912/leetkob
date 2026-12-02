@@ -120,8 +120,7 @@ describe('SQLite WAL Queue & Separate Worker', () => {
       store: workerStore,
       judgeCpp,
       checkConstraints,
-      pollIntervalMs: 15,
-      samplePassRate: 0
+      pollIntervalMs: 15
     });
 
     // Wait for worker loop to complete the job
@@ -150,7 +149,7 @@ describe('SQLite WAL Queue & Separate Worker', () => {
     expect(verdicts.find((v) => v.constraintId === 'C1')?.deduction).toBe(3);
     expect(verdicts.find((v) => v.constraintId === 'C2')?.deduction).toBe(4);
 
-    // Only C1 (violation) enters review queue since samplePassRate is 0 here
+    // Only C1 (violation) enters the review queue: the worker never samples passes (Publish does)
     const reviewItems = webStore.listReviewQueueDetailsByLab(labId);
     expect(reviewItems).toHaveLength(1);
     expect(reviewItems[0]?.constraintId).toBe('C1');
@@ -317,8 +316,7 @@ describe('SQLite WAL Queue & Separate Worker', () => {
           ],
           callLogs: [],
           totalCostUsd: 0
-        }),
-      samplePassRate: 0
+        })
     });
 
     webStore.createSession(taId, 'tok-ta-a');

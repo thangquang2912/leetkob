@@ -8,15 +8,11 @@ export interface WorkerDependencies {
   readonly workerId?: string;
   readonly labCostCapUsd?: number;
   readonly modelOff?: boolean;
-  readonly samplePassRate?: number;
-  readonly randomFn?: () => number;
 }
 
 export interface WorkerLoopHandle {
   stop(): Promise<void>;
 }
-
-const DEFAULT_SAMPLE_PASS_RATE = 0.1;
 
 export async function processNextJob(deps: WorkerDependencies): Promise<boolean> {
   const workerId = deps.workerId ?? `worker-${String(process.pid)}`;
@@ -70,20 +66,13 @@ export async function processNextJob(deps: WorkerDependencies): Promise<boolean>
       ...(deps.modelOff !== undefined ? { modelOff: deps.modelOff } : {})
     });
 
-    const samplePassRate = deps.samplePassRate ?? DEFAULT_SAMPLE_PASS_RATE;
-    const randomFn = deps.randomFn ?? Math.random;
-    let labHasSampledPass = deps.store.hasSampledPassForLab(lab.labId);
+    // Every violation and every unsure goes to the TA. The random 10% of pass verdicts is drawn by
+    // the server over the whole lab when the TA presses Publish (store.publishLab), so the first
+    // submissions are not favoured and the sample size is exactly ceil(10%).
     const reviewEntries: AcceptedReviewEntryInput[] = [];
-
     for (const v of checkerResult.verdicts) {
       if (v.verdict === 'violation' || v.verdict === 'unsure') {
         reviewEntries.push({ constraintId: v.constraintId, reason: v.verdict });
-      } else if (samplePassRate > 0) {
-        const shouldSample = !labHasSampledPass || randomFn() < samplePassRate;
-        if (shouldSample) {
-          labHasSampledPass = true;
-          reviewEntries.push({ constraintId: v.constraintId, reason: 'sampled_pass' });
-        }
       }
     }
 
