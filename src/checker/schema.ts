@@ -127,10 +127,14 @@ export function validateModelOutput(value: unknown, expectedIds: readonly string
   return { ok: true, verdicts };
 }
 
-/** Parses the raw model text; tolerates a Markdown code fence around the JSON, nothing else. */
+/**
+ * Parses the raw model text. The answer must be one bare JSON object and nothing else: a Markdown
+ * code fence, prose before or after it, or any other wrapping fails, and the caller makes every
+ * constraint unsure. Structured output (responseMimeType application/json) never needs a fence.
+ */
 export function parseModelText(text: string): { ok: true; value: unknown } | { ok: false } {
-  const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text);
-  const body = fenced ? (fenced[1] ?? '') : text;
+  const body = text.trim();
+  if (!body.startsWith('{') || !body.endsWith('}')) return { ok: false };
   try {
     return { ok: true, value: JSON.parse(body) as unknown };
   } catch {
