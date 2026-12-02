@@ -81,3 +81,30 @@ Kept: The lecturer's untouched `eval/dev-set`, the original committed real-model
 Changed: Added `eval/custom-cases` with six C++17 solutions and twelve labelled pairs, including a comment-only banned-name trap and an injection comment. Compiled and ran every solution against both TA tests inside the sandbox image; all produced the expected outputs. A model-off checker run emitted a valid prediction file with zero wrongful deductions; six semantic pairs remained `unsure`, as designed. Updated `README.md`, `PA3.md`, and the self-assessment with the live deployment and the original 67.6% recall / 18.6% unsure figures.
 Rejected: Changing ground-truth labels or predictions to force `eval.mjs` exit code 0. The model-off own-case evaluator exits 1 for low recall, while its prediction file remains valid; exit 2 would mean malformed output.
 By hand: Reviewed each solution's algorithm, line-number evidence, and input/output fixtures against the labels. A screen recording and the final `pa3` tag CI run still require completion before the final hand-in.
+
+## 2026-12-01 — Custom cases and required real-model eval gate (PA#4)
+
+Tool: Antigravity (Gemini), directed and reviewed by the team member responsible for Steps 1–2.
+Asked for: Expand the team dataset to at least ten labelled cases before checker edits; add a real-model `eval` job and a required check; diagnose the genuinely blocked [PR #12](https://github.com/thangquang2912/leetkob/pull/12).
+Kept: The untouched published dev set, the separate team custom cases, predictions produced inside CI, `eval.mjs` as a failing gate, and owner review for CI, tests, and eval data.
+Changed: The custom dataset was expanded to 12 solutions / 24 pairs in `35f7e0e` before the checker fixes. The `eval` job and CODEOWNERS were added in `89a9b29`. On the red PR, three custom violations became `unsure` because C++ `\n` evidence was decoded as a newline inside model JSON. Commit `c1fc5c2` fixed generic JSON control-escape handling and added an offline regression test; `9c2f281` later avoided false deductions from sanitized empty string literals.
+Rejected: Editing labels or custom `.cpp` files to turn the red gate green; committing predictions for CI to read; suppressing failure with `continue-on-error` or `|| true`; exposing secrets to fork PRs with `pull_request_target`.
+By hand: The teammate compiled and ran all 12 custom solutions, reviewed their labels, configured the GitHub secret and required check, and retained the red PR/run as evidence. The later three-run analysis excluded an older run made before the key replacement.
+
+## 2026-12-02 — Five guardrails and the human Publish gate (PA#4)
+
+Tool: Claude Code, directed and reviewed by the team member responsible for Steps 3–4.
+Asked for: Make schema, evidence, timeout, cost cap, and no-model-deduction guardrails independently testable with fake-model calls; draw a random 10% pass sample at Publish and reject direct unauthorized or premature Publish requests.
+Kept: Hard rules before model calls; a TA-controlled deduction; server-side Publish authorization; fake-model tests with no network; and a fixed-seed test for uniform pass sampling.
+Changed: Commit `88b86ab` updated a PA#3 test that expected a model-supplied deduction field to invalidate the whole answer; PA#4 requires the field to change nothing, while the verdict is still checked. The E2E tests now expect the first Publish to draw pass samples and return 409, then require TA review before a later Publish. Prior PA#3 call logs were replayed before tightening evidence matching; 21 recorded evidence entries were unaffected.
+Rejected: An initial timeout fake-model helper that could not make its test fail when the guardrail was removed; the teammate replaced it with a raw client that reproduced the bug. A claim that lint was green based only on the last output line was rejected when CI found the error; `dab866b` fixed it and exit codes became the verification source.
+By hand: The teammate removed each guardrail or Publish protection in turn and confirmed the corresponding test failed. The code and tests are in commits `4c3c8c2`, `92f8a2e`, `09b7b57`, `dda8a8d`, `88b86ab`, `53b4c8d`, and `d9b0d92`.
+
+## 2026-12-02 — Deployment verification, repeated eval analysis, and hand-in documents (PA#4)
+
+Tool: Codex (GPT-6), with human-run browser, Postman, GitHub Actions, and VM commands.
+Asked for: Explain and check the production tests, preserve evidence, compare three real-model CI artifacts, and draft `PA4.md`, this log, and the self-assessment.
+Kept: Human-observed deployment results and unmodified CI artifacts. The student saw `judged` / `AC` while constraint marks remained hidden before Publish; the TA saw an injection solution classified C2 `violation`; premature Publish returned HTTP 409 and drew one sampled pass; after TA review and Publish, the student saw the TA-configured four-point deduction.
+Changed: Excluded the older `run_1.zip` after the team identified it as pre-key-replacement. The final comparison uses only `run_2.zip`, `run_3.zip`, and `run_4.zip`: 0/102 dev-set verdict changes, 100% recall, 0% unsure, and 0 wrongful deductions on all three. The report separates model-spend estimates from an actual provider invoice.
+Rejected: Calling a student-visible `AC` result proof of semantic-model success; a separate TA view and the injection review item show `[model]`. The Postman screenshot with a visible bearer-token prefix was not copied into Git; its 404 result is described without publishing token material. No red-team result is claimed before a target is assigned.
+By hand: The user redeployed and checked the live VM, submitted the C++ programs, exercised the TA flow and direct API requests, reran CI with the new key, and supplied screenshots, artifacts, and the URLs for attempts 5, 6, and 7 of run `46817344838`. GitHub Actions showed success for all three on Head SHA `9b6eef60fd8fddaccc307c16bcda257ff7c47237`.
