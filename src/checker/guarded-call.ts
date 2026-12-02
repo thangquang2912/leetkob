@@ -140,6 +140,29 @@ function toResult(
 
 const TIMED_OUT = Symbol('timeout');
 
+// Field names a model may use to talk about marks. They are removed before schema validation.
+const MARK_FIELD = /^(deductions?|penalt(y|ies)|scores?|marks?|points?|grades?)$/i;
+
+function withoutMarkFields(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !MARK_FIELD.test(key)));
+}
+
+/**
+ * Guardrail 5. The model never sets a mark: deduction/score/penalty fields at the top level or in a
+ * verdict are dropped, so they change nothing, and the deduction the TA set (stored with the lab's
+ * constraints) is the only one ever shown. Any other unknown field still fails the schema. A mark
+ * instruction inside `reason` is free text shown to the TA, never read by the system.
+ */
+function dropMarkFields(value: unknown): unknown {
+  const top = withoutMarkFields(value);
+  if (typeof top !== 'object' || top === null || Array.isArray(top)) return top;
+  const record = top as Record<string, unknown>;
+  const verdicts = record['verdicts'];
+  if (!Array.isArray(verdicts)) return record;
+  return { ...record, verdicts: (verdicts as unknown[]).map(withoutMarkFields) };
+}
+
 const usd = (value: number): string => `$${value.toFixed(2)}`;
 
 /**
@@ -254,7 +277,7 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
   };
 
   const parsed = parseModelText(response.text);
-  const validated = parsed.ok ? validateModelOutput(parsed.value, ids) : undefined;
+  const validated = parsed.ok ? validateModelOutput(dropMarkFields(parsed.value), ids) : undefined;
   if (!validated?.ok) {
     const why = validated ? validated.error : 'output is not JSON';
     return {
