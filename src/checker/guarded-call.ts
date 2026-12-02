@@ -78,10 +78,18 @@ function allUnsure(
   return ids.map((id) => unsure(id, unsureReason, reason));
 }
 
-const normalize = (s: string): string => s.trim().replace(/\s+/g, ' ');
-const normalizeJsonControlEscapes = (s: string): string =>
-  normalize(s.replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
+// Evidence must match the code exactly. Only leading and trailing whitespace is ignored, as in
+// eval.mjs; nothing inside the line is normalised.
+const exact = (s: string): string => s.trim();
+// A model that JSON-decodes C++ `'\n'` hands back a real newline character. Re-encoding those two
+// control characters restores the literal source text; it never makes a different line match.
+const reencodeControlChars = (s: string): string =>
+  exact(s.replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
 
+/**
+ * Guardrail 2. Each entry is checked against the stripped line the model saw (so a line that only
+ * held a comment is empty and can never match) and is reported with the ORIGINAL line text.
+ */
 function checkEvidence(
   verdict: ModelVerdict,
   strippedLines: readonly string[],
@@ -93,9 +101,9 @@ function checkEvidence(
     const seen = strippedLines[ev.line - 1];
     const original = originalLines[ev.line - 1];
     if (seen === undefined || original === undefined) return undefined;
-    const seenNorm = normalize(seen);
-    if (seenNorm === '') return undefined;
-    if (seenNorm !== normalize(ev.text) && seenNorm !== normalizeJsonControlEscapes(ev.text)) {
+    const seenText = exact(seen);
+    if (seenText === '') return undefined;
+    if (seenText !== exact(ev.text) && seenText !== reencodeControlChars(ev.text)) {
       return undefined;
     }
     if (!mapped.some((m) => m.line === ev.line)) mapped.push({ line: ev.line, text: original });
