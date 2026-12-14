@@ -8,6 +8,7 @@ on:
       - pa2
       - pa3
       - pa4
+      - pa5
   pull_request:
     branches:
       - main
