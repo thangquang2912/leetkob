@@ -16,6 +16,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/health': 'http://127.0.0.1:3000',
+      '/version': 'http://127.0.0.1:3000',
       '/auth': 'http://127.0.0.1:3000',
       '/classes': 'http://127.0.0.1:3000',
       '/labs': 'http://127.0.0.1:3000',

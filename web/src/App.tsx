@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AlertBanner } from './components/AlertBanner';
 import { Topbar } from './components/Topbar';
+import { VersionFooter } from './components/VersionFooter';
 import { useAuth } from './context/AuthContext';
 import { AdminPage } from './pages/AdminPage';
 import { homePathForRole, LoginPage } from './pages/LoginPage';
@@ -131,6 +132,7 @@ export function App() {
           <Route path="*" element={<HomeRedirect />} />
         </Routes>
       </main>
+      <VersionFooter />
     </>
   );
 }

@@ -7,6 +7,7 @@ import { createSubmissionController } from '../controllers/submission.controller
 import type { SqliteStore } from '../db/sqlite-store.js';
 import type { PassSampleOptions } from '../queue/pass-sample.js';
 import type { ReviewQueueStore, TokenVerifier } from '../types.js';
+import { readVersionInfo } from '../version.js';
 import { registerStaticRoutes } from './static.js';
 
 export interface RouteContext {
@@ -15,6 +16,7 @@ export interface RouteContext {
   readonly verifyToken: TokenVerifier;
   readonly staticDir?: string;
   readonly passSample?: PassSampleOptions;
+  readonly versionFile?: string;
 }
 
 export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -27,6 +29,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   registerStaticRoutes(app, ctx.staticDir);
 
   app.get('/health', (_request, reply) => reply.code(200).send({ status: 'ok' }));
+  app.get('/version', (_request, reply) =>
+    reply.code(200).header('Cache-Control', 'no-store').send(readVersionInfo(ctx.versionFile))
+  );
 
   app.post('/auth/login', auth.login);
   app.get('/auth/me', auth.me);
