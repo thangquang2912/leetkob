@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # One-command deployment of a git ref (tag, branch or commit) on the VM:
 #
-#   sudo bash /opt/leetkob/app/deploy/deploy.sh pa5
-#   sudo bash /opt/leetkob/app/deploy/deploy.sh origin/main
+#   sudo leetkob-deploy pa5
+#   sudo leetkob-deploy origin/main
+#
+# leetkob-deploy and leetkob-rollback are copies of this script and rollback.sh in
+# /usr/local/sbin, outside the checkout, so they still exist after deploying an older ref that
+# predates them (for example pa4). provision-ubuntu.sh installs them, and every deploy of a ref
+# that contains them refreshes them; deploying an older ref leaves them as they are.
 #
 # Steps: fetch, back up the SQLite database, check out the ref (detached), run that ref's own
 # deploy/release.sh (quality gates, build, sandbox tests, restart), write version.json for
@@ -26,7 +31,7 @@ main() {
     exit 1
   fi
   if [[ $# -ne 1 || -z "$1" ]]; then
-    echo 'Usage: sudo bash deploy/deploy.sh <tag|branch|commit>   e.g. pa5 or origin/main' >&2
+    echo 'Usage: sudo leetkob-deploy <tag|branch|commit>   e.g. pa5 or origin/main' >&2
     exit 1
   fi
   local ref=$1
@@ -75,7 +80,7 @@ main() {
   git checkout --quiet --detach "$target"
 
   # The target's own release steps. On failure the app services stay stopped (see release.sh);
-  # run deploy/rollback.sh to return to the last good release.
+  # run leetkob-rollback to return to the last good release.
   bash "$app_dir/deploy/release.sh"
 
   # version.json sits at the repository root (git-ignored); the API reads it on every request.
@@ -89,6 +94,17 @@ main() {
   chmod 0644 "$app_dir/version.json"
 
   printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$target" "$ref" >> "$releases_log"
+
+  # Replace by rename, not in place: this script may itself be running as leetkob-deploy.
+  if [[ -f "$app_dir/deploy/deploy.sh" && -f "$app_dir/deploy/rollback.sh" ]]; then
+    local tool
+    for tool in deploy rollback; do
+      install -m 0755 -o root -g root "$app_dir/deploy/${tool}.sh" "/usr/local/sbin/leetkob-${tool}.new"
+      mv -f "/usr/local/sbin/leetkob-${tool}.new" "/usr/local/sbin/leetkob-${tool}"
+    done
+  else
+    echo "${ref} has no deploy tools; keeping /usr/local/sbin/leetkob-{deploy,rollback} as they are."
+  fi
   echo "Deployed ${ref} (${target}). Check: curl -fsS https://leetkob.site/version"
 }
 

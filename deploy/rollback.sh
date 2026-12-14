@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Go back to the release before the one that is running:
 #
-#   sudo bash /opt/leetkob/app/deploy/rollback.sh            # the previous release in the log
-#   sudo bash /opt/leetkob/app/deploy/rollback.sh --list     # show the release history
+#   sudo leetkob-rollback            # the previous release in the log
+#   sudo leetkob-rollback --list     # show the release history
 #
 # It reads /var/lib/leetkob/releases.log (written by deploy.sh), picks the newest release whose
-# commit differs from the running one, and deploys that commit with deploy.sh. Database
-# migrations are additive only, so older code runs on the current database; deploy.sh still
-# backs the database up first. A copy of deploy.sh is run from /tmp because the checkout replaces
-# the files in /opt/leetkob/app.
+# commit differs from the running one, and deploys that commit with leetkob-deploy. Database
+# migrations are additive only, so older code runs on the current database; leetkob-deploy still
+# backs the database up first. Both tools live in /usr/local/sbin (see deploy.sh), never in the
+# checkout, because the release being rolled back to may not contain them.
 set -euo pipefail
 
 main() {
@@ -20,7 +20,7 @@ main() {
     exit 1
   fi
   if [[ ! -s "$releases_log" ]]; then
-    echo "No release history in ${releases_log}. Deploy a known ref instead: deploy.sh <ref>" >&2
+    echo "No release history in ${releases_log}. Deploy a known ref instead: leetkob-deploy <ref>" >&2
     exit 1
   fi
   if [[ "${1:-}" == '--list' ]]; then
@@ -36,12 +36,13 @@ main() {
     exit 1
   fi
 
+  local deployer=/usr/local/sbin/leetkob-deploy
+  if [[ ! -x "$deployer" ]]; then
+    echo "${deployer} is missing; run deploy/provision-ubuntu.sh from a current checkout first." >&2
+    exit 1
+  fi
   echo "Rolling back from ${current} to ${previous}."
-  local runner
-  runner=$(mktemp /tmp/leetkob-deploy.XXXXXX.sh)
-  cp "$app_dir/deploy/deploy.sh" "$runner"
-  bash "$runner" "$previous"
-  rm -f -- "$runner"
+  "$deployer" "$previous"
 }
 
 main "$@"

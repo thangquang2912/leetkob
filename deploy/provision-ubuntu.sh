@@ -89,6 +89,11 @@ if [[ ! -e /etc/leetkob/worker.env ]]; then
   install -m 0600 -o root -g root "$app_dir/deploy/worker.env.example" /etc/leetkob/worker.env
 fi
 
+# Deploy tools outside the checkout, so they survive deploying a ref that predates them.
+for tool in deploy rollback; do
+  install -m 0755 -o root -g root "$app_dir/deploy/${tool}.sh" "/usr/local/sbin/leetkob-${tool}.new"
+  mv -f "/usr/local/sbin/leetkob-${tool}.new" "/usr/local/sbin/leetkob-${tool}"
+done
 install -m 0644 "$app_dir/deploy/leetkob-api.service" /etc/systemd/system/leetkob-api.service
 install -m 0644 "$app_dir/deploy/leetkob-worker.service" /etc/systemd/system/leetkob-worker.service
 # HTTPS once the Let's Encrypt certificate exists (deploy/README.md, section 3); until then the
@@ -113,4 +118,4 @@ systemctl reload nginx
 if [[ "$nginx_mode" == bootstrap ]]; then
   echo 'Nginx serves HTTP only: issue the certificate (deploy/README.md, section 3), then re-run this script.'
 fi
-echo 'Provisioned host packages and services. Edit /etc/leetkob/*.env, then run deploy/deploy.sh <ref>.'
+echo 'Provisioned host packages and services. Edit /etc/leetkob/*.env, then run: sudo leetkob-deploy <ref>.'

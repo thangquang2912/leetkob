@@ -12,17 +12,17 @@ persistent OS disk.
 
 ## Where each environment's configuration lives
 
-| Environment       | Configuration                                                               | In Git?                     |
-| ----------------- | --------------------------------------------------------------------------- | --------------------------- |
-| Production API    | `/etc/leetkob/api.env` (template: `deploy/api.env.example`)                 | template only               |
-| Production worker | `/etc/leetkob/worker.env` (template: `deploy/worker.env.example`)           | template only               |
-| Production Nginx  | `deploy/nginx.conf` → `/etc/nginx/sites-available/leetkob.conf`             | yes                         |
-| TLS certificate   | `/etc/letsencrypt/live/leetkob.japaneast.cloudapp.azure.com/` (certbot)     | no                          |
-| Services          | `deploy/leetkob-{api,worker}.service` → `/etc/systemd/system/`              | yes                         |
-| Running release   | `/opt/leetkob/app/version.json`, history in `/var/lib/leetkob/releases.log` | no (written by `deploy.sh`) |
-| Database backups  | `/var/lib/leetkob/backups/` (last 10, one per deploy)                       | no                          |
-| Local development | `.env` (template: `.env.example`)                                           | template only               |
-| CI                | `.github/workflows/ci.yml`; `GEMINI_API_KEY` as a repository secret         | workflow only               |
+| Environment       | Configuration                                                               | In Git?                          |
+| ----------------- | --------------------------------------------------------------------------- | -------------------------------- |
+| Production API    | `/etc/leetkob/api.env` (template: `deploy/api.env.example`)                 | template only                    |
+| Production worker | `/etc/leetkob/worker.env` (template: `deploy/worker.env.example`)           | template only                    |
+| Production Nginx  | `deploy/nginx.conf` → `/etc/nginx/sites-available/leetkob.conf`             | yes                              |
+| TLS certificate   | `/etc/letsencrypt/live/leetkob.japaneast.cloudapp.azure.com/` (certbot)     | no                               |
+| Services          | `deploy/leetkob-{api,worker}.service` → `/etc/systemd/system/`              | yes                              |
+| Running release   | `/opt/leetkob/app/version.json`, history in `/var/lib/leetkob/releases.log` | no (written by `leetkob-deploy`) |
+| Database backups  | `/var/lib/leetkob/backups/` (last 10, one per deploy)                       | no                               |
+| Local development | `.env` (template: `.env.example`)                                           | template only                    |
+| CI                | `.github/workflows/ci.yml`; `GEMINI_API_KEY` as a repository secret         | workflow only                    |
 
 Secrets (`GEMINI_API_KEY`, demo passwords) live only in `/etc/leetkob/*.env` (mode 0600) and the
 CI secret store, never in Git.
@@ -87,12 +87,17 @@ certificate issued on 14 December 2026 covers all three names and expires on 14 
 ## 4. Deploy a release (one command)
 
 ```bash
-sudo bash /opt/leetkob/app/deploy/deploy.sh pa5           # a tag
-sudo bash /opt/leetkob/app/deploy/deploy.sh origin/main   # or the tip of main
-sudo bash /opt/leetkob/app/deploy/seed-accounts.sh        # first deploy only
+sudo leetkob-deploy pa5                              # a tag
+sudo leetkob-deploy origin/main                      # or the tip of main
+sudo bash /opt/leetkob/app/deploy/seed-accounts.sh   # first deploy only
 ```
 
-`deploy.sh <ref>`:
+`leetkob-deploy` and `leetkob-rollback` are `deploy/deploy.sh` and `deploy/rollback.sh` installed
+in `/usr/local/sbin` by `provision-ubuntu.sh`. They live outside the checkout because a deploy
+replaces the files in `/opt/leetkob/app`, and an older release (such as `pa4`) does not contain
+them. Each deploy of a ref that contains them refreshes the installed copies.
+
+`leetkob-deploy <ref>`:
 
 1. fetches tags and branches, and refuses to run if `/opt/leetkob/app` has tracked changes;
 2. backs up the live database with `VACUUM INTO` to `/var/lib/leetkob/backups/`;
@@ -101,7 +106,10 @@ sudo bash /opt/leetkob/app/deploy/seed-accounts.sh        # first deploy only
    `npm run build`, both Docker image builds, all sandbox attack tests, then starts the API, waits
    for `/health`, starts the worker, and checks `/health` through Nginx over HTTPS;
 5. writes `/opt/leetkob/app/version.json` (commit, tag, ref, time), served at `GET /version`;
-6. appends the release to `/var/lib/leetkob/releases.log`.
+6. appends the release to `/var/lib/leetkob/releases.log` and refreshes the two tools.
+
+Run it while `/opt/leetkob/app` is still at the release that is serving: on first use it records
+that commit as the release to roll back to. Do not check out the new ref by hand beforehand.
 
 If any step fails, the app services stay stopped. Fix the cause and deploy again, or roll back.
 The seed script prompts for one demo password and creates one admin, two TAs in different
@@ -120,13 +128,13 @@ Use `sudo systemctl restart leetkob-worker` after changing only `/etc/leetkob/wo
 ## 5. Go back to the previous release
 
 ```bash
-sudo bash /opt/leetkob/app/deploy/rollback.sh --list   # release history
-sudo bash /opt/leetkob/app/deploy/rollback.sh          # redeploy the previous release
+sudo leetkob-rollback --list   # release history
+sudo leetkob-rollback          # redeploy the previous release
 ```
 
-`rollback.sh` takes the newest commit in `releases.log` that differs from the running one and
-deploys it through `deploy.sh`, so it gets the same backup, gates and `/version` update. To return
-to any other release, run `deploy.sh <tag-or-commit>`. Database migrations are additive only
+`leetkob-rollback` takes the newest commit in `releases.log` that differs from the running one and
+deploys it through `leetkob-deploy`, so it gets the same backup, gates and `/version` update. To
+return to any other release, run `leetkob-deploy <tag-or-commit>`. Database migrations are additive only
 (new tables or columns), so older code runs on the current database. If a release damaged data,
 stop both services and copy the matching file from `/var/lib/leetkob/backups/` over
 `/var/lib/leetkob/leetkob.db` (and remove its `-wal` and `-shm` files) before starting them again.
