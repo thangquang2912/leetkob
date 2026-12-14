@@ -11,6 +11,8 @@ export interface AppDependencies {
   readonly verifyToken: TokenVerifier;
   readonly staticDir?: string;
   readonly passSample?: PassSampleOptions;
+  /** Path of version.json; defaults to the repository root. Tests point it at a temp file. */
+  readonly versionFile?: string;
 }
 
 export function buildApp(deps: AppDependencies): FastifyInstance {
@@ -22,7 +24,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     fullStore,
     verifyToken: deps.verifyToken,
     ...(deps.staticDir !== undefined ? { staticDir: deps.staticDir } : {}),
-    ...(deps.passSample !== undefined ? { passSample: deps.passSample } : {})
+    ...(deps.passSample !== undefined ? { passSample: deps.passSample } : {}),
+    ...(deps.versionFile !== undefined ? { versionFile: deps.versionFile } : {})
   });
 
   return app;

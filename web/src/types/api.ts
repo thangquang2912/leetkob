@@ -154,3 +154,11 @@ export interface AlertState {
   readonly kind: 'ok' | 'error';
   readonly message: string;
 }
+
+export interface VersionInfoDto {
+  readonly commit: string;
+  readonly shortCommit: string;
+  readonly tag: string | null;
+  readonly ref: string | null;
+  readonly builtAt: string | null;
+}

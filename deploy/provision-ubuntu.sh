@@ -24,7 +24,8 @@ if [[ "$ID" != ubuntu || "$VERSION_ID" != 24.04 || $(dpkg --print-architecture) 
 fi
 
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git nginx python3-minimal xz-utils
+DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates certbot curl git nginx python3-certbot-nginx \
+  python3-minimal xz-utils
 
 # Docker's official apt repository; do not use the get.docker.com convenience script.
 if ! command -v docker >/dev/null 2>&1; then
@@ -90,7 +91,16 @@ fi
 
 install -m 0644 "$app_dir/deploy/leetkob-api.service" /etc/systemd/system/leetkob-api.service
 install -m 0644 "$app_dir/deploy/leetkob-worker.service" /etc/systemd/system/leetkob-worker.service
-install -m 0644 "$app_dir/deploy/nginx.conf" /etc/nginx/sites-available/leetkob.conf
+# HTTPS once the Let's Encrypt certificate exists (deploy/README.md, section 3); until then the
+# HTTP-only bootstrap site, so certbot can answer its challenge on port 80.
+cert_dir=/etc/letsencrypt/live/leetkob.japaneast.cloudapp.azure.com
+if [[ -f "$cert_dir/fullchain.pem" && -f /etc/letsencrypt/options-ssl-nginx.conf ]]; then
+  install -m 0644 "$app_dir/deploy/nginx.conf" /etc/nginx/sites-available/leetkob.conf
+  nginx_mode=https
+else
+  install -m 0644 "$app_dir/deploy/nginx-bootstrap.conf" /etc/nginx/sites-available/leetkob.conf
+  nginx_mode=bootstrap
+fi
 ln -sfn /etc/nginx/sites-available/leetkob.conf /etc/nginx/sites-enabled/leetkob.conf
 if [[ -L /etc/nginx/sites-enabled/default ]]; then
   unlink /etc/nginx/sites-enabled/default
@@ -100,4 +110,7 @@ nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
 
-echo 'Provisioned host packages and services. Edit /etc/leetkob/*.env, then run deploy/release.sh.'
+if [[ "$nginx_mode" == bootstrap ]]; then
+  echo 'Nginx serves HTTP only: issue the certificate (deploy/README.md, section 3), then re-run this script.'
+fi
+echo 'Provisioned host packages and services. Edit /etc/leetkob/*.env, then run deploy/deploy.sh <ref>.'

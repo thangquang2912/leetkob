@@ -69,6 +69,11 @@ systemctl is-active --quiet leetkob-api.service
 systemctl is-active --quiet leetkob-worker.service
 curl -fsS http://127.0.0.1:3000/health
 printf '\n'
-curl -fsS http://127.0.0.1/health
+# Through Nginx: HTTPS when the certificate is installed, otherwise the HTTP bootstrap site.
+if [[ -f /etc/letsencrypt/live/leetkob.japaneast.cloudapp.azure.com/fullchain.pem ]]; then
+  curl -fsS --resolve leetkob.site:443:127.0.0.1 https://leetkob.site/health
+else
+  curl -fsS http://127.0.0.1/health
+fi
 printf '\n'
-echo 'Release is serving locally. Verify the public IP and the full TA/student flow next.'
+echo 'Release is serving locally. Verify https://leetkob.site and the TA/student flow next.'
