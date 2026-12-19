@@ -701,6 +701,18 @@ textarea:focus {
   background: var(--surface-subtle);
 }
 
+.appeal-history {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.appeal-error {
+  color: var(--danger);
+  font-size: 0.88rem;
+}
+
 .dynamic-row {
   display: grid;
   gap: 0.55rem;

@@ -13,7 +13,11 @@ async function start(): Promise<void> {
     return store.getPrincipalByToken(token) ?? demoVerifier(token);
   };
 
-  const app = buildApp({ store, verifyToken });
+  const app = buildApp({
+    store,
+    verifyToken,
+    appealReopenEnabled: config.appealReopenEnabled
+  });
 
   const shutdown = (): void => {
     void app.close().finally(() => {

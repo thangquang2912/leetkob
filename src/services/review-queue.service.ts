@@ -217,7 +217,7 @@ export async function decideReviewItem(
 
   const normalizedReviewId = rawReviewId.toLowerCase();
   const note = typeof body['note'] === 'string' ? body['note'].trim() : null;
-  const updated = store.recordTaReviewDecision({
+  const outcome = store.recordTaReviewDecision({
     labId: normalizedLabId,
     reviewId: normalizedReviewId,
     actorId: principal.userId,
@@ -226,7 +226,14 @@ export async function decideReviewItem(
     note
   });
 
-  if (!updated) {
+  if (outcome === 'final') {
+    return {
+      ok: false,
+      slug: 'review-decision-final',
+      detail: 'This decision is already published. Only an appeal can change it.'
+    };
+  }
+  if (outcome === 'not-found') {
     return {
       ok: false,
       slug: 'review-not-found',
@@ -271,6 +278,20 @@ export async function publishLabMarks(
 
   const result = store.publishLab(normalizedLabId, principal.userId, sample);
   if (!result.ok) {
+    if (result.blockedBy === 'deadline') {
+      return {
+        ok: false,
+        slug: 'deadline-not-passed',
+        detail: `Marks can be published only after the deadline, ${result.deadline} (FAQ-12).`
+      };
+    }
+    if (result.blockedBy === 'judging') {
+      return {
+        ok: false,
+        slug: 'publish-blocked',
+        detail: `Cannot publish lab while ${String(result.count)} submission(s) are still being judged (FAQ-03).`
+      };
+    }
     const drew =
       result.sampledNow > 0
         ? `Drew ${String(result.sampledNow)} random pass verdict(s) (10% of passes, rounded up) for review. `
@@ -278,7 +299,7 @@ export async function publishLabMarks(
     return {
       ok: false,
       slug: 'publish-blocked',
-      detail: `${drew}Cannot publish lab while ${String(result.pendingCount)} queued review item(s) remain unreviewed (FAQ-12).`
+      detail: `${drew}Cannot publish lab while ${String(result.count)} queued review item(s) remain unreviewed (FAQ-12).`
     };
   }
 

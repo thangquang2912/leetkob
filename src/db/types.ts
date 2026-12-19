@@ -51,6 +51,17 @@ export interface LabDetailRecord extends LabRecord {
   readonly constraints: readonly LabConstraintSpec[];
 }
 
+export type PublishLabOutcome =
+  | { readonly ok: true; readonly publishedAt: string }
+  | { readonly ok: false; readonly blockedBy: 'deadline'; readonly deadline: string }
+  | { readonly ok: false; readonly blockedBy: 'judging'; readonly count: number }
+  | {
+      readonly ok: false;
+      readonly blockedBy: 'reviews';
+      readonly count: number;
+      readonly sampledNow: number;
+    };
+
 export interface SubmissionRecord {
   readonly submissionId: string;
   readonly labId: string;
@@ -62,6 +73,8 @@ export interface SubmissionRecord {
   readonly submittedAt: string;
   readonly judgedAt: string | null;
   readonly testResults: readonly SandboxTestResult[];
+  /** Whether this is the student's latest submission to the lab, the only one that is marked. */
+  readonly counted: boolean;
 }
 
 export interface JudgeJobRecord {
@@ -185,4 +198,41 @@ export interface TaReviewDecisionInput {
   readonly verdict: TaVerdictChoice;
   readonly evidence: readonly EvidenceLine[];
   readonly note?: string | null;
+}
+
+export type AppealStatus = 'open' | 'accepted' | 'rejected';
+export type AppealAction = 'opened' | 'accepted' | 'rejected' | 'reopened';
+
+export interface AppealEventRecord {
+  readonly action: AppealAction;
+  readonly actorName: string;
+  readonly reason: string;
+  readonly createdAt: string;
+}
+
+export interface AppealRecord {
+  readonly appealId: string;
+  readonly labId: string;
+  readonly submissionId: string;
+  readonly constraintId: string;
+  readonly studentId: string;
+  readonly message: string;
+  readonly status: AppealStatus;
+  readonly createdAt: string;
+  readonly events: readonly AppealEventRecord[];
+}
+
+export interface OpenAppealInput {
+  readonly labId: string;
+  readonly submissionId: string;
+  readonly constraintId: string;
+  readonly studentId: string;
+  readonly message: string;
+}
+
+export interface ChangeAppealInput {
+  readonly appealId: string;
+  readonly actorId: string;
+  readonly action: Exclude<AppealAction, 'opened'>;
+  readonly reason: string;
 }

@@ -16,6 +16,7 @@ import { pickRandomSample, sampleSize } from '../../src/queue/pass-sample.js';
 import { processNextJob } from '../../src/queue/worker-loop.js';
 import type { ReviewQueuePageDto } from '../../src/types.js';
 import { seededRandom } from '../../src/utils/seeded-random.js';
+import { hashPassword } from '../../src/utils/auth.js';
 
 describe('sample size: 10% of the pass verdicts, rounded up', () => {
   it.each([
@@ -116,7 +117,6 @@ describe('the server draws the sample at Publish (fixed seed, through the API)',
 
   it('queues every violation, then 3 random passes of 25 at Publish, and blocks until all are reviewed', async () => {
     const ta = await login('ta1');
-    const student = await login('student1');
     const created = await app.inject({
       method: 'POST',
       url: '/labs',
@@ -131,9 +131,19 @@ describe('the server draws the sample at Publish (fixed seed, through the API)',
     });
     const labId = created.json<{ labId: string }>().labId;
 
-    // 26 submissions: the 6th is a violation, the other 25 pass.
+    // 26 students submit once each (FAQ-02): the 6th is a violation, the other 25 pass.
+    const passwordHash = hashPassword(PASSWORD);
     const ids: string[] = [];
     for (let i = 0; i < 26; i++) {
+      const username = `sampled${String(i)}`;
+      const { userId } = store.createUser({
+        username,
+        passwordHash,
+        role: 'student',
+        displayName: username
+      });
+      store.addClassMember(seeded.classAId, userId, 'student');
+      const student = await login(username);
       const res = await app.inject({
         method: 'POST',
         url: `/labs/${labId}/submissions`,

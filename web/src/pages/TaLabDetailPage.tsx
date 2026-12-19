@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { AppealReviewCard, type AppealAction } from '../components/AppealReviewCard';
 import { LabSidebar } from '../components/LabSidebar';
 import { pillClassForVerdict, ReviewItemCard } from '../components/ReviewItemCard';
 import { useAuth } from '../context/AuthContext';
+import { FAST_POLL_MS, IDLE_POLL_MS, usePolling } from '../hooks/usePolling';
+import { decideAppeal, listLabAppeals, reopenAppeal } from '../services/appealService';
 import { getLabForTa, listLabs } from '../services/labService';
 import { getReviewQueue, publishLab, submitReviewDecision } from '../services/reviewQueueService';
 import { listTaSubmissions } from '../services/submissionService';
 import type {
   AlertState,
   EvidenceLineDto,
+  LabAppealDto,
   LabSummaryDto,
   ReviewQueueItemDto,
   TaLabDetailDto,
@@ -20,7 +24,7 @@ interface TaLabDetailPageProps {
   readonly onAlert: (alert: AlertState | null) => void;
 }
 
-type TaTab = 'queue' | 'submissions' | 'spec';
+type TaTab = 'queue' | 'submissions' | 'appeals' | 'spec';
 
 export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
   const { token } = useAuth();
@@ -32,6 +36,7 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
   const [queueItems, setQueueItems] = useState<readonly ReviewQueueItemDto[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
   const [submissions, setSubmissions] = useState<readonly TaSubmissionDto[]>([]);
+  const [appeals, setAppeals] = useState<readonly LabAppealDto[]>([]);
   const [tab, setTab] = useState<TaTab>('queue');
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -47,21 +52,32 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
     }
   }, [token, onAlert]);
 
+  const fetchLab = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!labId) return;
+      const [detail, queuePage, subList, appealList] = await Promise.all([
+        getLabForTa(token, labId),
+        getReviewQueue(token, labId, 1, 100),
+        listTaSubmissions(token, labId),
+        listLabAppeals(token, labId)
+      ]);
+      if (!isCurrent()) return;
+      setLab(detail);
+      setQueueItems(queuePage.items);
+      setQueueTotal(queuePage.total);
+      setSubmissions(subList);
+      setAppeals(appealList);
+    },
+    [token, labId]
+  );
+
   const loadLabDetail = useCallback(async () => {
     if (!labId) {
       setLab(null);
       return;
     }
     try {
-      const [detail, queuePage, subList] = await Promise.all([
-        getLabForTa(token, labId),
-        getReviewQueue(token, labId, 1, 100),
-        listTaSubmissions(token, labId)
-      ]);
-      setLab(detail);
-      setQueueItems(queuePage.items);
-      setQueueTotal(queuePage.total);
-      setSubmissions(subList);
+      await fetchLab(() => true);
     } catch (err) {
       setLab(null);
       onAlert({
@@ -69,7 +85,11 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
         message: err instanceof Error ? err.message : 'Failed to load lab details'
       });
     }
-  }, [token, labId, onAlert]);
+  }, [fetchLab, labId, onAlert]);
+
+  // New submissions, verdicts and appeals appear without a reload.
+  const hasPending = submissions.some((s) => s.status === 'queued' || s.status === 'judging');
+  usePolling(fetchLab, hasPending ? FAST_POLL_MS : IDLE_POLL_MS);
 
   useEffect(() => {
     void refreshSidebar();
@@ -130,6 +150,32 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
       await loadLabDetail();
     }
   };
+
+  const handleAppealAction = async (
+    appealId: string,
+    action: AppealAction,
+    reason: string
+  ): Promise<boolean> => {
+    onAlert(null);
+    let done = false;
+    try {
+      const updated =
+        action === 'reopen'
+          ? await reopenAppeal(token, appealId, reason)
+          : await decideAppeal(token, appealId, { decision: action, reason });
+      onAlert({ kind: 'ok', message: `Appeal is now ${updated.status}.` });
+      done = true;
+    } catch (err) {
+      onAlert({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Appeal action failed'
+      });
+    }
+    await loadLabDetail();
+    return done;
+  };
+
+  const openAppealCount = appeals.filter((a) => a.status === 'open').length;
 
   return (
     <section className="workspace-layout">
@@ -214,6 +260,13 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
               </button>
               <button
                 type="button"
+                className={`tab-btn ${tab === 'appeals' ? 'active' : ''}`}
+                onClick={() => setTab('appeals')}
+              >
+                Appeals ({openAppealCount} open)
+              </button>
+              <button
+                type="button"
                 className={`tab-btn ${tab === 'spec' ? 'active' : ''}`}
                 onClick={() => setTab('spec')}
               >
@@ -271,6 +324,9 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                           <div className="row-gap">
                             <strong>{sub.studentUsername}</strong>
                             <span className="pill">{sub.status}</span>
+                            {sub.counted ? null : (
+                              <span className="pill">Replaced by a later submission</span>
+                            )}
                             {sub.judgeVerdict ? (
                               <span className={pillClassForVerdict(sub.judgeVerdict)}>
                                 {sub.judgeVerdict}
@@ -300,6 +356,24 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                     ))
                   )}
                 </div>
+              </div>
+            ) : null}
+
+            {tab === 'appeals' ? (
+              <div className="stack">
+                {appeals.length === 0 ? (
+                  <p className="muted">
+                    No appeals. Students can appeal a deduction once marks are published.
+                  </p>
+                ) : (
+                  appeals.map((appeal) => (
+                    <AppealReviewCard
+                      key={appeal.appealId}
+                      appeal={appeal}
+                      onAction={handleAppealAction}
+                    />
+                  ))
+                )}
               </div>
             ) : null}
 

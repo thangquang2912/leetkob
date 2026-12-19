@@ -7,6 +7,7 @@ export interface ServerConfig {
   readonly port: number;
   readonly sqliteDbPath: string;
   readonly demoTokens: ReadonlyMap<string, Principal>;
+  readonly appealReopenEnabled: boolean;
 }
 
 export interface SeedConfig {
@@ -63,7 +64,8 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     host,
     port,
     sqliteDbPath,
-    demoTokens: buildDemoTokenMap(env)
+    demoTokens: buildDemoTokenMap(env),
+    appealReopenEnabled: nonEmpty(env['APPEAL_REOPEN_ENABLED'], '1') !== '0'
   };
 }
 

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { AppealForm } from '../components/AppealForm';
+import { AppealStatus } from '../components/AppealStatus';
 import { LabSidebar } from '../components/LabSidebar';
 import { pillClassForVerdict } from '../components/ReviewItemCard';
 import { useAuth } from '../context/AuthContext';
+import { FAST_POLL_MS, IDLE_POLL_MS, usePolling } from '../hooks/usePolling';
+import { openAppeal } from '../services/appealService';
 import { getLabForStudent, listLabs } from '../services/labService';
 import { listStudentSubmissions, submitSolution } from '../services/submissionService';
 import type {
@@ -81,20 +85,29 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
     void loadLab();
   }, [loadLab, onAlert]);
 
-  // Auto-poll while any submission is queued or judging
-  useEffect(() => {
-    if (!labId) return;
-    const hasPending = submissions.some((s) => s.status === 'queued' || s.status === 'judging');
-    if (!hasPending) return;
+  // Judge status, Publish and appeal decisions all appear without a reload.
+  const poll = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!labId) return;
+      const [detail, subs] = await Promise.all([
+        getLabForStudent(token, labId),
+        listStudentSubmissions(token, labId)
+      ]);
+      if (!isCurrent()) return;
+      setLab(detail);
+      setSubmissions(subs);
+    },
+    [token, labId]
+  );
+  const hasPending = submissions.some((s) => s.status === 'queued' || s.status === 'judging');
+  usePolling(poll, hasPending ? FAST_POLL_MS : IDLE_POLL_MS);
 
-    const timer = window.setInterval(() => {
-      void refreshSubmissions(labId);
-    }, 1500);
-
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [labId, submissions, refreshSubmissions]);
+  const handleAppeal = async (submissionId: string, constraintId: string, message: string) => {
+    onAlert(null);
+    await openAppeal(token, submissionId, { constraintId, message });
+    onAlert({ kind: 'ok', message: `Appeal sent for ${constraintId}.` });
+    if (labId) await refreshSubmissions(labId);
+  };
 
   const handleSubmitCode = async (ev: FormEvent) => {
     ev.preventDefault();
@@ -192,8 +205,16 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                   />
                 </label>
                 <div className="row-end">
-                  <button type="submit" className="btn btn-primary" disabled={submitting}>
-                    {submitting ? 'Submitting...' : 'Submit Solution'}
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={submitting || Boolean(lab.publishedAt)}
+                  >
+                    {lab.publishedAt
+                      ? 'Closed: marks are published'
+                      : submitting
+                        ? 'Submitting...'
+                        : 'Submit Solution'}
                   </button>
                 </div>
               </form>
@@ -201,7 +222,13 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
 
             <div className="card">
               <div className="row-between mb-sm">
-                <h2>My Submissions</h2>
+                <div>
+                  <h2>My Submissions</h2>
+                  <span className="muted">
+                    Only your latest submission is marked. You can appeal a deduction for 7 days
+                    after marks are published.
+                  </span>
+                </div>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -254,18 +281,42 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                         <pre className="statement-box">{sub.compileOutput}</pre>
                       ) : null}
 
-                      {sub.deductions === null ? (
+                      {!sub.counted ? (
                         <div className="muted">
-                          Constraint review status: hidden until TA reviews and publishes marks
-                          (FAQ-08).
+                          Not marked: you submitted again, and only your latest submission counts.
                         </div>
+                      ) : sub.deductions === null ? (
+                        <>
+                          <div className="muted">
+                            Constraint review status: hidden until TA reviews and publishes marks
+                            (FAQ-08).
+                          </div>
+                          {!lab.publishedAt &&
+                          sub.judgeVerdict === 'AC' &&
+                          lab.constraints.length > 0 ? (
+                            <AppealForm
+                              constraints={lab.constraints}
+                              onSubmit={(constraintId, message) =>
+                                handleAppeal(sub.submissionId, constraintId, message)
+                              }
+                            />
+                          ) : null}
+                        </>
                       ) : sub.deductions.length === 0 ? (
                         <div className="muted">Published: No constraint deductions.</div>
                       ) : (
                         sub.deductions.map((d) => (
                           <div key={d.constraintId} className="subpanel stack-sm">
                             <strong>
-                              {d.constraintId} (-{d.deduction} pts): {d.constraintText}
+                              {d.constraintId} (
+                              {d.waived ? (
+                                <>
+                                  <s>-{d.deduction} pts</s> waived by appeal
+                                </>
+                              ) : (
+                                `-${d.deduction} pts`
+                              )}
+                              ): {d.constraintText}
                             </strong>
                             {d.evidence.length > 0 ? (
                               <pre className="statement-box">
@@ -273,6 +324,16 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                               </pre>
                             ) : null}
                             {d.note ? <div className="muted">TA note: {d.note}</div> : null}
+                            {d.appeal ? (
+                              <AppealStatus appeal={d.appeal} />
+                            ) : (
+                              <AppealForm
+                                constraints={[{ id: d.constraintId, text: d.constraintText }]}
+                                onSubmit={(constraintId, message) =>
+                                  handleAppeal(sub.submissionId, constraintId, message)
+                                }
+                              />
+                            )}
                           </div>
                         ))
                       )}

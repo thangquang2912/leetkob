@@ -108,12 +108,41 @@ export interface SubmissionTestResultDto {
   readonly memoryKb?: number;
 }
 
+export interface AppealEventDto {
+  readonly action: 'opened' | 'accepted' | 'rejected' | 'reopened';
+  readonly actor: string;
+  readonly reason: string;
+  readonly createdAt: string;
+}
+
+export interface AppealDto {
+  readonly appealId: string;
+  readonly constraintId: string;
+  readonly status: 'open' | 'accepted' | 'rejected';
+  readonly message: string;
+  readonly createdAt: string;
+  readonly events: readonly AppealEventDto[];
+}
+
+export interface LabAppealDto extends AppealDto {
+  readonly submissionId: string;
+  readonly studentUsername: string;
+  readonly constraintText: string;
+  readonly deduction: number;
+  readonly evidence: readonly EvidenceLineDto[];
+  readonly taNote: string | null;
+  readonly sourceCode: string;
+  readonly finalScore: number | null;
+}
+
 export interface StudentPublishedDeductionDto {
   readonly constraintId: string;
   readonly constraintText: string;
   readonly deduction: number;
   readonly evidence: readonly EvidenceLineDto[];
   readonly note: string | null;
+  readonly waived: boolean;
+  readonly appeal: AppealDto | null;
 }
 
 export interface StudentSubmissionDto {
@@ -124,6 +153,7 @@ export interface StudentSubmissionDto {
   readonly compileOutput: string | null;
   readonly submittedAt: string;
   readonly judgedAt: string | null;
+  readonly counted: boolean;
   readonly testResults: readonly SubmissionTestResultDto[];
   readonly deductions: readonly StudentPublishedDeductionDto[] | null;
   readonly finalScore: number | null;
@@ -147,6 +177,7 @@ export interface TaSubmissionDto {
   readonly judgeVerdict: JudgeVerdict | null;
   readonly submittedAt: string;
   readonly judgedAt: string | null;
+  readonly counted: boolean;
   readonly constraintVerdicts: readonly TaConstraintVerdictDto[];
 }
 

@@ -72,6 +72,22 @@ CREATE TABLE IF NOT EXISTS submissions (
   judged_at TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_submissions_student
+  ON submissions(lab_id, student_id, submitted_at);
+
+-- FAQ-02: only a student's latest submission to a lab counts, whatever its verdict. The review
+-- queue, the pass sample, Publish and the marks read counted submissions only.
+CREATE VIEW IF NOT EXISTS counted_submissions AS
+SELECT s.submission_id, s.lab_id, s.status
+  FROM submissions s
+ WHERE NOT EXISTS (
+   SELECT 1 FROM submissions newer
+    WHERE newer.lab_id = s.lab_id
+      AND newer.student_id = s.student_id
+      AND (newer.submitted_at > s.submitted_at
+           OR (newer.submitted_at = s.submitted_at AND newer.rowid > s.rowid))
+ );
+
 CREATE TABLE IF NOT EXISTS submission_test_results (
   submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
   test_index INTEGER NOT NULL,
@@ -150,4 +166,30 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   new_value_json TEXT,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS appeals (
+  appeal_id TEXT PRIMARY KEY,
+  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
+  submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
+  constraint_id TEXT NOT NULL,
+  student_id TEXT NOT NULL REFERENCES users(user_id),
+  message TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('open', 'accepted', 'rejected')),
+  created_at TEXT NOT NULL,
+  UNIQUE (submission_id, constraint_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_appeals_lab ON appeals(lab_id, created_at);
+
+-- Append-only: who changed an appeal, when and why. Rows are never updated or deleted.
+CREATE TABLE IF NOT EXISTS appeal_events (
+  event_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  appeal_id TEXT NOT NULL REFERENCES appeals(appeal_id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK(action IN ('opened', 'accepted', 'rejected', 'reopened')),
+  actor_id TEXT NOT NULL REFERENCES users(user_id),
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_appeal_events_appeal ON appeal_events(appeal_id, event_seq);
 `;

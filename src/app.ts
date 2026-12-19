@@ -13,6 +13,8 @@ export interface AppDependencies {
   readonly passSample?: PassSampleOptions;
   /** Path of version.json; defaults to the repository root. Tests point it at a temp file. */
   readonly versionFile?: string;
+  /** Whether a TA may reopen a rejected appeal; true by default. */
+  readonly appealReopenEnabled?: boolean;
 }
 
 export function buildApp(deps: AppDependencies): FastifyInstance {
@@ -25,7 +27,10 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     verifyToken: deps.verifyToken,
     ...(deps.staticDir !== undefined ? { staticDir: deps.staticDir } : {}),
     ...(deps.passSample !== undefined ? { passSample: deps.passSample } : {}),
-    ...(deps.versionFile !== undefined ? { versionFile: deps.versionFile } : {})
+    ...(deps.versionFile !== undefined ? { versionFile: deps.versionFile } : {}),
+    ...(deps.appealReopenEnabled !== undefined
+      ? { appealReopenEnabled: deps.appealReopenEnabled }
+      : {})
   });
 
   return app;
