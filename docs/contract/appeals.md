@@ -33,6 +33,7 @@ Every `4xx` response described here is an RFC 9457 Problem Details object, with 
 | `submission-not-found`      |    404 | Submission not found             | The submission does not exist, **or belongs to another student**. The two cases look the same, so the answer reveals nothing |
 | `appeal-not-found`          |    404 | Appeal not found                 | The appeal does not exist, or belongs to a class the TA is not assigned to                                                   |
 | `lab-not-published`         |    409 | Lab marks are not published      | The student appeals before the TA has published the lab                                                                      |
+| `appeal-window-closed`      |    409 | Appeal window is closed          | More than 7 days have passed since the lab was published                                                                     |
 | `appeal-already-exists`     |    409 | Appeal already exists            | This deduction already has an appeal, whatever its status                                                                    |
 | `appeal-not-open`           |    409 | Appeal is not open               | The TA decides an appeal that is already accepted or rejected                                                                |
 | `appeal-not-rejected`       |    409 | Appeal is not rejected           | The TA reopens an appeal that is open or accepted                                                                            |
@@ -96,8 +97,9 @@ Opens an appeal. Body: `{ "constraintId": "C2", "message": "..." }`. `message` h
 4. The submission exists and is the caller's own, else `404 submission-not-found`.
 5. The body is valid, else `400 invalid-request`.
 6. The lab is published, else `409 lab-not-published`. This comes before any check on the constraint, so an early appeal does not reveal an unpublished verdict.
-7. The submission has a deduction for `constraintId`, else `422 constraint-not-deducted`.
-8. That deduction has no appeal, else `409 appeal-already-exists`.
+7. At most 7 days have passed since the lab was published, else `409 appeal-window-closed`.
+8. The submission has a deduction for `constraintId`, else `422 constraint-not-deducted`.
+9. That deduction has no appeal, else `409 appeal-already-exists`.
 
 Returns `201` with the `Appeal`.
 
@@ -128,7 +130,18 @@ Returns `200` with the `Appeal`.
 An appeal is the only way to change a published deduction:
 
 - `POST /labs/{labId}/review-queue/{reviewId}/decision` on an item that was already decided in a published lab returns `409 review-decision-final` (title: `Review decision is final`).
-- An item that is still pending, from a submission judged after Publish, can be decided as before. Until every queued item of that submission is decided, the student sees `deductions: null` and `finalScore: null`, and an appeal on it returns `422 constraint-not-deducted`.
+- A published lab takes no new submissions: `POST /labs/{labId}/submissions` returns `409 lab-already-published` (title: `Lab marks are already published`).
+- An item that is still pending in a published lab, which only labs published by an earlier release can hold, can be decided as before. Until every queued item of that submission is decided, the student sees `deductions: null` and `finalScore: null`, and an appeal on it returns `422 constraint-not-deducted`.
+
+### 4.6 Which submission counts, and when marks can be published
+
+These rules come from the product owners' [FAQ](https://github.com/tkob-team/LeeTKOB-FAQ/blob/main/FAQ.md), entries FAQ-02, FAQ-03 and FAQ-12.
+
+- Only a student's latest submission to a lab **counts**, whatever its verdict. The review queue, the 10% sample of passes and the marks use counted submissions only.
+- Every submission has `counted`: `true` or `false`. One that does not count always has `deductions: null` and `finalScore: null` for the student, also after Publish.
+- `POST /labs/{labId}/publish` on a lab whose deadline has not passed returns `409 deadline-not-passed` (title: `Lab deadline has not passed`).
+- The same request returns `409 publish-blocked` while a counted submission is still queued or judging, or a queued review item is undecided.
+- A lab without a deadline can be published at any time.
 
 ## 5. Versioning and Change Policy
 

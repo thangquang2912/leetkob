@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp, type StudentSubmissionDto } from '../src/app.js';
@@ -44,6 +45,7 @@ describe('Appeals API', () => {
   /** student1 complies; student2 breaks C1 (-2) and C2 (-4). */
   let compliantId: string;
   let violatingId: string;
+  let student1Id: string;
   const tokens: Record<string, string> = {};
 
   function build(appealReopenEnabled?: boolean): FastifyInstance {
@@ -139,6 +141,7 @@ describe('Appeals API', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'leetkob-appeals-'));
     store = new SqliteStore(join(tempDir, 'leetkob.db'));
     const seeded = seedTestAccounts(store, PASSWORD);
+    student1Id = seeded.student1Id;
     app = build();
     for (const name of ['admin', 'ta1', 'ta2', 'student1', 'student2']) {
       const res = await call('POST', '/auth/login', undefined, {
@@ -228,6 +231,22 @@ describe('Appeals API', () => {
       // Still refused once decided: only a TA can bring a rejected appeal back.
       await decide(appealId, 'reject');
       expectProblem(await appeal('student2', violatingId), 409, 'appeal-already-exists');
+    });
+
+    it('accepts an appeal for 7 days after Publish, then refuses it (FAQ-13)', async () => {
+      await reviewAndPublish();
+      const publishedDaysAgo = (days: number) => {
+        const db = new DatabaseSync(join(tempDir, 'leetkob.db'));
+        db.prepare('UPDATE labs SET published_at = ? WHERE lab_id = ?').run(
+          new Date(Date.now() - days * 86_400_000).toISOString(),
+          labId
+        );
+        db.close();
+      };
+      publishedDaysAgo(7.01);
+      expectProblem(await appeal('student2', violatingId), 409, 'appeal-window-closed');
+      publishedDaysAgo(6.99);
+      expect((await appeal('student2', violatingId)).statusCode).toBe(201);
     });
 
     it('opens an appeal, which alone does not change the mark', async () => {
@@ -365,9 +384,19 @@ describe('Appeals API', () => {
       expect((await view('student2', violatingId)).finalScore).toBe(4);
     });
 
-    it('a submission judged after Publish shows no mark until a TA has decided every item', async () => {
+    it('a submission with undecided items in a published lab shows no mark until they are decided', async () => {
       await reviewAndPublish();
-      const lateId = await submit('student1', 'violation');
+      // The API refuses this submission; labs published by an earlier release can still hold one.
+      const lateId = store.createSubmissionAndEnqueueJob({
+        labId,
+        studentId: student1Id,
+        sourceCode: `${EVIDENCE.text}\n`
+      }).submissionId;
+      await processNextJob({
+        store,
+        judgeCpp: acceptAll,
+        checkConstraints: checkerReturning('violation')
+      });
       const lateView = async () =>
         (await call('GET', `/submissions/${lateId}`, 'student1')).json<StudentSubmissionDto>();
       const [first = '', second = ''] = await pendingReviewIds();
