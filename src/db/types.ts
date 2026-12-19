@@ -186,3 +186,40 @@ export interface TaReviewDecisionInput {
   readonly evidence: readonly EvidenceLine[];
   readonly note?: string | null;
 }
+
+export type AppealStatus = 'open' | 'accepted' | 'rejected';
+export type AppealAction = 'opened' | 'accepted' | 'rejected' | 'reopened';
+
+export interface AppealEventRecord {
+  readonly action: AppealAction;
+  readonly actorName: string;
+  readonly reason: string;
+  readonly createdAt: string;
+}
+
+export interface AppealRecord {
+  readonly appealId: string;
+  readonly labId: string;
+  readonly submissionId: string;
+  readonly constraintId: string;
+  readonly studentId: string;
+  readonly message: string;
+  readonly status: AppealStatus;
+  readonly createdAt: string;
+  readonly events: readonly AppealEventRecord[];
+}
+
+export interface OpenAppealInput {
+  readonly labId: string;
+  readonly submissionId: string;
+  readonly constraintId: string;
+  readonly studentId: string;
+  readonly message: string;
+}
+
+export interface ChangeAppealInput {
+  readonly appealId: string;
+  readonly actorId: string;
+  readonly action: Exclude<AppealAction, 'opened'>;
+  readonly reason: string;
+}

@@ -39,6 +39,11 @@ import {
 } from './row-helpers.js';
 import { SCHEMA_SQL } from './schema.js';
 import type {
+  AppealAction,
+  AppealEventRecord,
+  AppealRecord,
+  AppealStatus,
+  ChangeAppealInput,
   ClassRecord,
   CreateClassInput,
   CreateLabInput,
@@ -48,6 +53,7 @@ import type {
   JudgeJobRecord,
   LabDetailRecord,
   LabSummaryRecord,
+  OpenAppealInput,
   ReviewQueueDetailRecord,
   SaveAcceptedEvaluationInput,
   SaveJudgeOnlyInput,
@@ -60,6 +66,16 @@ import type {
 } from './types.js';
 
 export type * from './types.js';
+
+/** The only status changes an appeal can make (docs/contract/appeals.md, section 1). */
+const APPEAL_TRANSITIONS: Record<
+  ChangeAppealInput['action'],
+  { readonly from: AppealStatus; readonly to: AppealStatus }
+> = {
+  accepted: { from: 'open', to: 'accepted' },
+  rejected: { from: 'open', to: 'rejected' },
+  reopened: { from: 'rejected', to: 'open' }
+};
 
 export class SqliteStore implements ReviewQueueStore {
   private readonly db: DatabaseSync;
@@ -1179,6 +1195,137 @@ export class SqliteStore implements ReviewQueueStore {
         );
 
       return { ok: true as const, publishedAt: now };
+    });
+  }
+
+  /** Opens an appeal, or returns undefined when this deduction already has one. */
+  openAppeal(input: OpenAppealInput): AppealRecord | undefined {
+    const appealId = randomUUID().toLowerCase();
+    const now = new Date().toISOString();
+    const opened = this.runInTransaction(() => {
+      const inserted = this.db
+        .prepare(
+          `INSERT INTO appeals (
+             appeal_id, lab_id, submission_id, constraint_id, student_id, message, status, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+           ON CONFLICT (submission_id, constraint_id) DO NOTHING`
+        )
+        .run(
+          appealId,
+          input.labId,
+          input.submissionId,
+          input.constraintId,
+          input.studentId,
+          input.message,
+          now
+        );
+      if (Number(inserted.changes) !== 1) {
+        return false;
+      }
+      this.insertAppealEvent(appealId, 'opened', input.studentId, input.message, now);
+      return true;
+    });
+    return opened ? this.getAppealById(appealId) : undefined;
+  }
+
+  /**
+   * Changes an appeal's status and records who, when and why, in one transaction. Returns
+   * undefined, and changes nothing, when the appeal is not in the status the action starts from.
+   */
+  changeAppeal(input: ChangeAppealInput): AppealRecord | undefined {
+    const { from, to } = APPEAL_TRANSITIONS[input.action];
+    const appealId = input.appealId.toLowerCase();
+    const changed = this.runInTransaction(() => {
+      const updated = this.db
+        .prepare(`UPDATE appeals SET status = ? WHERE appeal_id = ? AND status = ?`)
+        .run(to, appealId, from);
+      if (Number(updated.changes) !== 1) {
+        return false;
+      }
+      this.insertAppealEvent(
+        appealId,
+        input.action,
+        input.actorId,
+        input.reason,
+        new Date().toISOString()
+      );
+      return true;
+    });
+    return changed ? this.getAppealById(appealId) : undefined;
+  }
+
+  getAppealById(appealId: string): AppealRecord | undefined {
+    return this.selectAppeals('a.appeal_id = ?', appealId.toLowerCase())[0];
+  }
+
+  listAppealsByLab(labId: string): readonly AppealRecord[] {
+    return this.selectAppeals('a.lab_id = ?', labId.toLowerCase());
+  }
+
+  private insertAppealEvent(
+    appealId: string,
+    action: AppealAction,
+    actorId: string,
+    reason: string,
+    createdAt: string
+  ): void {
+    this.db
+      .prepare(
+        `INSERT INTO appeal_events (appeal_id, action, actor_id, reason, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(appealId, action, actorId.toLowerCase(), reason, createdAt);
+  }
+
+  private selectAppeals(
+    where: 'a.appeal_id = ?' | 'a.lab_id = ?',
+    id: string
+  ): readonly AppealRecord[] {
+    const eventRows = this.db
+      .prepare(
+        `SELECT e.appeal_id, e.action, u.display_name, e.reason, e.created_at
+           FROM appeal_events e
+           JOIN appeals a ON a.appeal_id = e.appeal_id
+           JOIN users u ON u.user_id = e.actor_id
+          WHERE ${where}
+          ORDER BY e.event_seq ASC`
+      )
+      .all(id);
+    const eventsByAppeal = new Map<string, AppealEventRecord[]>();
+    for (const row of eventRows) {
+      const appealId = reqStr(row['appeal_id'], 'appeal_id');
+      const events = eventsByAppeal.get(appealId) ?? [];
+      events.push({
+        action: reqStr(row['action'], 'action') as AppealAction,
+        actorName: reqStr(row['display_name'], 'display_name'),
+        reason: reqStr(row['reason'], 'reason'),
+        createdAt: reqStr(row['created_at'], 'created_at')
+      });
+      eventsByAppeal.set(appealId, events);
+    }
+
+    const rows = this.db
+      .prepare(
+        `SELECT a.appeal_id, a.lab_id, a.submission_id, a.constraint_id, a.student_id,
+                a.message, a.status, a.created_at
+           FROM appeals a
+          WHERE ${where}
+          ORDER BY a.created_at ASC, a.appeal_id ASC`
+      )
+      .all(id);
+    return rows.map((row) => {
+      const appealId = reqStr(row['appeal_id'], 'appeal_id');
+      return {
+        appealId,
+        labId: reqStr(row['lab_id'], 'lab_id'),
+        submissionId: reqStr(row['submission_id'], 'submission_id'),
+        constraintId: reqStr(row['constraint_id'], 'constraint_id'),
+        studentId: reqStr(row['student_id'], 'student_id'),
+        message: reqStr(row['message'], 'message'),
+        status: reqStr(row['status'], 'status') as AppealStatus,
+        createdAt: reqStr(row['created_at'], 'created_at'),
+        events: eventsByAppeal.get(appealId) ?? []
+      };
     });
   }
 }

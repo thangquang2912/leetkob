@@ -150,4 +150,30 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   new_value_json TEXT,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS appeals (
+  appeal_id TEXT PRIMARY KEY,
+  lab_id TEXT NOT NULL REFERENCES labs(lab_id) ON DELETE CASCADE,
+  submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
+  constraint_id TEXT NOT NULL,
+  student_id TEXT NOT NULL REFERENCES users(user_id),
+  message TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('open', 'accepted', 'rejected')),
+  created_at TEXT NOT NULL,
+  UNIQUE (submission_id, constraint_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_appeals_lab ON appeals(lab_id, created_at);
+
+-- Append-only: who changed an appeal, when and why. Rows are never updated or deleted.
+CREATE TABLE IF NOT EXISTS appeal_events (
+  event_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  appeal_id TEXT NOT NULL REFERENCES appeals(appeal_id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK(action IN ('opened', 'accepted', 'rejected', 'reopened')),
+  actor_id TEXT NOT NULL REFERENCES users(user_id),
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_appeal_events_appeal ON appeal_events(appeal_id, event_seq);
 `;

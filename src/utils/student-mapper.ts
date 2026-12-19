@@ -1,9 +1,11 @@
 import type { EvidenceLine } from '../contracts.js';
 import type {
+  AppealRecord,
   LabDetailRecord,
   ReviewQueueDetailRecord,
   SubmissionRecord
 } from '../db/sqlite-store.js';
+import { type AppealDto, toAppealDto } from './appeal-mapper.js';
 
 export const STUDENT_REVIEW_NOTICE =
   'Accepted submissions are checked by syntax-aware hard rules and an LLM (receiving only the problem statement, constraints, and code with comments, names, and student IDs removed). The model never sets deductions; a TA reviews verdicts before marks are published.';
@@ -14,6 +16,9 @@ export interface StudentPublishedDeductionDto {
   readonly deduction: number;
   readonly evidence: readonly EvidenceLine[];
   readonly note: string | null;
+  /** True once an appeal is accepted: the deduction stays listed but no longer counts. */
+  readonly waived: boolean;
+  readonly appeal: AppealDto | null;
 }
 
 export interface StudentSubmissionDto {
@@ -33,11 +38,13 @@ export interface StudentSubmissionDto {
  * Formats a submission for a student caller.
  * Enforces FAQ-08: before Publish, all constraint verdicts, evidence, and deductions are strictly hidden.
  * After Publish, only TA-confirmed violation deductions are revealed (never rejected suggestions or unsure).
+ * A deduction whose appeal was accepted is waived and does not count in the final score.
  */
 export function toStudentSubmissionDto(
   submission: SubmissionRecord,
   lab: LabDetailRecord,
-  labReviewDetails: readonly ReviewQueueDetailRecord[]
+  labReviewDetails: readonly ReviewQueueDetailRecord[],
+  labAppeals: readonly AppealRecord[]
 ): StudentSubmissionDto {
   const base = {
     submissionId: submission.submissionId,
@@ -73,17 +80,25 @@ export function toStudentSubmissionDto(
       item.status === 'reviewed' &&
       item.taVerdict === 'violation'
     ) {
+      const appeal = labAppeals.find(
+        (a) => a.submissionId === submission.submissionId && a.constraintId === item.constraintId
+      );
       deductions.push({
         constraintId: item.constraintId,
         constraintText: item.constraintText,
         deduction: item.deduction,
         evidence: item.taEvidence ?? item.evidence,
-        note: item.taNote
+        note: item.taNote,
+        waived: appeal?.status === 'accepted',
+        appeal: appeal ? toAppealDto(appeal) : null
       });
     }
   }
 
-  const totalDeduction = deductions.reduce((sum, item) => sum + item.deduction, 0);
+  const totalDeduction = deductions.reduce(
+    (sum, item) => sum + (item.waived ? 0 : item.deduction),
+    0
+  );
   return {
     ...base,
     deductions,

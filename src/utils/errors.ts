@@ -13,6 +13,13 @@ export type ProblemSlug =
   | 'submission-not-found'
   | 'review-not-found'
   | 'publish-blocked'
+  | 'appeal-not-found'
+  | 'lab-not-published'
+  | 'appeal-already-exists'
+  | 'appeal-not-open'
+  | 'appeal-not-rejected'
+  | 'appeal-reopen-not-allowed'
+  | 'constraint-not-deducted'
   | 'invalid-pagination'
   | 'internal-error';
 
@@ -37,6 +44,13 @@ const PROBLEM_CATALOG: Record<ProblemSlug, { status: number; title: string }> = 
   'submission-not-found': { status: 404, title: 'Submission not found' },
   'review-not-found': { status: 404, title: 'Review item not found' },
   'publish-blocked': { status: 409, title: 'Publish blocked by pending reviews' },
+  'appeal-not-found': { status: 404, title: 'Appeal not found' },
+  'lab-not-published': { status: 409, title: 'Lab marks are not published' },
+  'appeal-already-exists': { status: 409, title: 'Appeal already exists' },
+  'appeal-not-open': { status: 409, title: 'Appeal is not open' },
+  'appeal-not-rejected': { status: 409, title: 'Appeal is not rejected' },
+  'appeal-reopen-not-allowed': { status: 409, title: 'Reopening appeals is not allowed' },
+  'constraint-not-deducted': { status: 422, title: 'No deduction to appeal' },
   'invalid-pagination': { status: 400, title: 'Invalid pagination parameters' },
   'internal-error': { status: 500, title: 'Internal server error' }
 };

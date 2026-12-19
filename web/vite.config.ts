@@ -21,7 +21,8 @@ export default defineConfig({
       '/classes': 'http://127.0.0.1:3000',
       '/labs': 'http://127.0.0.1:3000',
       '/v1': 'http://127.0.0.1:3000',
-      '/submissions': 'http://127.0.0.1:3000'
+      '/submissions': 'http://127.0.0.1:3000',
+      '/appeals': 'http://127.0.0.1:3000'
     }
   }
 });

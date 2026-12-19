@@ -1,5 +1,6 @@
 import type {
   EnqueueSubmissionOutput,
+  LabDetailRecord,
   SqliteStore,
   StoredConstraintVerdict,
   SubmissionRecord
@@ -14,6 +15,19 @@ export const MAX_SUBMISSION_BYTES = 65_536; // FAQ-05: 64 KB source limit
 export interface TaSubmissionDto extends SubmissionRecord {
   readonly studentUsername: string;
   readonly constraintVerdicts: readonly StoredConstraintVerdict[];
+}
+
+/** What the student may see of these submissions of one lab, including the mark after appeals. */
+export function toStudentViews(
+  store: SqliteStore,
+  lab: LabDetailRecord,
+  submissions: readonly SubmissionRecord[]
+): readonly StudentSubmissionDto[] {
+  // Before Publish the mapper hides everything these two would add, and students poll this view.
+  const published = lab.publishedAt !== null;
+  const reviewDetails = published ? store.listReviewQueueDetailsByLab(lab.labId) : [];
+  const appeals = published ? store.listAppealsByLab(lab.labId) : [];
+  return submissions.map((sub) => toStudentSubmissionDto(sub, lab, reviewDetails, appeals));
 }
 
 export function submitLabSolution(
@@ -94,11 +108,7 @@ export function listSubmissionsForLab(
 
   if (principal.role === 'student') {
     const ownSubs = store.listSubmissionsByLab(normalizedLabId, principal.userId);
-    const reviewDetails = store.listReviewQueueDetailsByLab(normalizedLabId);
-    return {
-      ok: true,
-      data: ownSubs.map((sub) => toStudentSubmissionDto(sub, lab, reviewDetails))
-    };
+    return { ok: true, data: toStudentViews(store, lab, ownSubs) };
   }
 
   const allSubs = store.listSubmissionsByLab(normalizedLabId);
@@ -145,15 +155,15 @@ export function getSubmissionForPrincipal(
   }
 
   if (principal.role === 'student') {
-    if (sub.studentId !== principal.userId) {
+    const view = sub.studentId === principal.userId ? toStudentViews(store, lab, [sub])[0] : null;
+    if (!view) {
       return {
         ok: false,
         slug: 'submission-not-found',
         detail: `No accessible submission found for ID '${sub.submissionId}'.`
       };
     }
-    const reviewDetails = store.listReviewQueueDetailsByLab(lab.labId);
-    return { ok: true, data: toStudentSubmissionDto(sub, lab, reviewDetails) };
+    return { ok: true, data: view };
   }
 
   return {

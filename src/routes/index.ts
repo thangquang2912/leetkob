@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { createAppealController } from '../controllers/appeal.controller.js';
 import { createAuthController } from '../controllers/auth.controller.js';
 import { createClassController } from '../controllers/class.controller.js';
 import { createLabController } from '../controllers/lab.controller.js';
@@ -17,6 +18,7 @@ export interface RouteContext {
   readonly staticDir?: string;
   readonly passSample?: PassSampleOptions;
   readonly versionFile?: string;
+  readonly appealReopenEnabled?: boolean;
 }
 
 export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -25,6 +27,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const labs = createLabController(ctx);
   const submissions = createSubmissionController(ctx);
   const reviewQueue = createReviewQueueController(ctx);
+  const appeals = createAppealController(ctx);
 
   registerStaticRoutes(app, ctx.staticDir);
 
@@ -52,4 +55,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   app.get('/v1/labs/:labId/review-queue', reviewQueue.listReviewQueue);
   app.post('/labs/:labId/review-queue/:reviewId/decision', reviewQueue.submitDecision);
   app.post('/labs/:labId/publish', reviewQueue.publishLab);
+
+  app.post('/submissions/:submissionId/appeals', appeals.open);
+  app.get('/labs/:labId/appeals', appeals.listByLab);
+  app.post('/appeals/:appealId/decision', appeals.decide);
+  app.post('/appeals/:appealId/reopen', appeals.reopen);
 }
