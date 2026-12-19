@@ -2,19 +2,19 @@
 
 LeeTKOB · CSC13114 · team 23120353, 23120394, 23120396
 
-**Draft, 19 December 2026.** Sections 1 and 2 are finished and describe the live deployment.
-Section 3 is built and tested but not deployed yet. Sections 4 to 8 are not done yet and say so.
+**Draft, 20 December 2026.** Sections 1 to 3 describe the live deployment. Sections 4 to 8 are not
+done yet and say so.
 
 | Section                   | Rubric criterion | Status                                              |
 | ------------------------- | ---------------- | --------------------------------------------------- |
-| 1. Public URL and version | 1                | Live on `e2b6a40`; the `pa5` tag does not exist yet |
+| 1. Public URL and version | 1                | Live on `f26a935`; the `pa5` tag does not exist yet |
 | 2. Deploy and roll back   | 1                | Done and rehearsed on the production VM             |
-| 3. FAQ entries we rely on | 2                | Built and tested; not deployed yet                  |
+| 3. FAQ entries we rely on | 2                | Built, tested and deployed                          |
 | 4. Observability tools    | 3                | Not done                                            |
 | 5. SLO and alert          | 3                | Not done                                            |
 | 6. Load test              | 4                | Not done                                            |
 | 7. Post-mortem            | 5                | Not done                                            |
-| 8. Walkthrough recording  | fallback         | Not done; recorded after the `pa5` tag              |
+| 8. Walkthrough recording  | fallback         | Script ready; recorded after the `pa5` tag          |
 
 ## 1. Public URL and version endpoint
 
@@ -25,15 +25,15 @@ Section 3 is built and tested but not deployed yet. Sections 4 to 8 are not done
 - **Health check:** <https://leetkob.site/health>
 - **Fallback name for the same server:** <https://leetkob.japaneast.cloudapp.azure.com>
 
-On 19 December 2026 the version endpoint returned:
+On 20 December 2026 the version endpoint returned:
 
 ```json
 {
-  "commit": "e2b6a40d6c755973bb26867bbf0519bfecd8c744",
-  "shortCommit": "e2b6a40",
+  "commit": "f26a935c8725569aa1a1abb0dfd8e2055972f65c",
+  "shortCommit": "f26a935",
   "tag": null,
-  "ref": "e2b6a40d6c755973bb26867bbf0519bfecd8c744",
-  "builtAt": "2026-12-14T18:27:53.726Z"
+  "ref": "origin/main",
+  "builtAt": "2026-12-19T16:57:22.890Z"
 }
 ```
 
@@ -44,8 +44,8 @@ Plain HTTP redirects to HTTPS. The Let's Encrypt certificate is valid until 14 M
 the marking window closes. The server is one Azure VM in Japan East (Ubuntu 24.04, 2 vCPU, 4 GiB):
 Nginx terminates TLS, the API listens on loopback only, and a separate worker runs the C++ sandbox.
 
-The accounts for every role go in `ACCESS.md`, which we hand in with the submission zip and never
-commit. That file is not written yet.
+The accounts for every role, made only for marking, are in `ACCESS.md`. We hand it in with the
+submission zip and never commit it. [deploy/README.md](deploy/README.md) says how they are created.
 
 ## 2. Deploy and roll back
 
@@ -171,4 +171,6 @@ Not done. It will be in `docs/postmortem/`.
 
 ## 8. Walkthrough recording
 
-Not done. The rubric asks for a recording made after the `pa5` tag, so the link is added last.
+Not recorded yet. The rubric asks for a recording made after the `pa5` tag, so the link is added
+last. [The script](docs/walkthrough/README.md) (in Vietnamese) has every step, what to type and what
+to expect, with two sample programs.

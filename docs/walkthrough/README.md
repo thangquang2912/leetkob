@@ -5,7 +5,7 @@ sau khi đã deploy tag `pa5`. Video dài tối đa 10 phút, quay liền một 
 dán chú thích bằng chữ.
 
 Kịch bản dùng ba vai: **TA**, **SV1** (nộp bài đúng) và **SV2** (nộp bài vi phạm), đều thuộc cùng
-một lớp. Lấy tài khoản trong `ACCESS.md`. Không ghi mật khẩu vào file này và không để lộ mật khẩu
+một lớp: `marker-ta`, `marker-student1` và `marker-student2`, mật khẩu trong `ACCESS.md`. Không ghi mật khẩu vào file này và không để lộ mật khẩu
 khi quay.
 
 ## Chuẩn bị

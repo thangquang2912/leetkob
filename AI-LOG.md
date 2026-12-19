@@ -108,3 +108,29 @@ Kept: Human-observed deployment results and unmodified CI artifacts. The student
 Changed: Excluded the older `run_1.zip` after the team identified it as pre-key-replacement. The final comparison uses only `run_2.zip`, `run_3.zip`, and `run_4.zip`: 0/102 dev-set verdict changes, 100% recall, 0% unsure, and 0 wrongful deductions on all three. The report separates model-spend estimates from an actual provider invoice.
 Rejected: Calling a student-visible `AC` result proof of semantic-model success; a separate TA view and the injection review item show `[model]`. The Postman screenshot with a visible bearer-token prefix was not copied into Git; its 404 result is described without publishing token material. No red-team result is claimed before a target is assigned.
 By hand: The user redeployed and checked the live VM, submitted the C++ programs, exercised the TA flow and direct API requests, reran CI with the new key, and supplied screenshots, artifacts, and the URLs for attempts 5, 6, and 7 of run `46817344838`. GitHub Actions showed success for all three on Head SHA `9b6eef60fd8fddaccc307c16bcda257ff7c47237`.
+
+## 2026-12-15 — HTTPS deployment, `GET /version`, one-command deploy and rollback (PA#5)
+
+Tool: Claude Code, directed by the member responsible for deployment and appeals.
+Asked for: HTTPS on `leetkob.site`, the running commit at `/version` and in the page footer, and one command each to deploy a release and to go back.
+Kept: The version endpoint and footer, a database backup before each deploy, and a rollback that goes through the same quality gates and sandbox tests as a deploy (PR #16).
+Changed: The assistant first kept `deploy.sh` and `rollback.sh` only inside the checkout. Our rollback drill caught it: after we deployed `pa4`, which is older than those scripts, the VM answered `rollback.sh: No such file or directory`, so there was no way back. PR #17 installs both tools in `/usr/local/sbin`.
+Rejected: The first drill as evidence. The assistant's steps had us check out the new commit before the first deploy, so `releases.log` recorded the wrong previous release. We repeated the drill, and [its record](docs/evidence/pa5-rollback-drill.md) has the times and log lines.
+By hand: Bought the domain, set the DNS records, the static IP and the firewall rule, ran certbot and every command on the VM. The first certificate covered only the Azure name; opening `leetkob.site` in a browser showed the warning, and we reissued it for all three names.
+
+## 2026-12-19 — Appeals, live results and the product owners' FAQ (PA#5)
+
+Tool: Claude Code, directed by the member responsible for deployment and appeals.
+Asked for: Appeals for students and TAs with a contract, tests and pages; then a check of the whole product against the product owners' FAQ.
+Kept: The contract in `docs/contract/appeals.md`, an append-only history of who, when and why, and polling instead of a push channel (PR #19).
+Changed: The assistant built appeals before it had read the FAQ, so they had no time limit. Reading the FAQ caught that (FAQ-13, 7 days) and two older faults: Publish ignored the deadline (FAQ-12), and every submission was reviewed instead of only the latest (FAQ-02). Commit `6b38d8a` changed the contract and tests first, and six tests failed until `3b39cab` fixed the code. While building appeals we also found that a TA could still change a decision after Publish, and that a submission judged after Publish showed 10/10 before any review; `8199825` fixed both.
+Rejected: Letting a TA change a published mark by hand, which FAQ-12 also allows. Only the appeal route exists, and `PA5.md` records that as a difference from the FAQ.
+By hand: Opened and merged the PR, deployed `f26a935`, and decided to keep the TA's Reopen button, which `PA5.md` explains with FAQ-12 and FAQ-14.
+
+## 2026-12-20 — Walkthrough script and accounts for marking (PA#5)
+
+Tool: Claude Code, directed by the member responsible for deployment and appeals.
+Asked for: A script of the six marking steps with two sample C++ programs, and separate accounts for the markers.
+Kept: The script in `docs/walkthrough/`, checked step by step in Chrome against a local server with the real hard rules and a fake judge and model; and `deploy/marking-accounts.sh`, which prints random passwords once and stores only their hashes.
+Changed: The demo accounts are no longer reused for marking, because `PA3.md` published their default password. The same script has an option that locks them.
+Rejected: Nothing so far. The script has not been run on the live deployment yet, so its C++ samples and the model verdicts are still unchecked there.
