@@ -7,9 +7,9 @@ done yet and say so.
 
 | Section                   | Rubric criterion | Status                                              |
 | ------------------------- | ---------------- | --------------------------------------------------- |
-| 1. Public URL and version | 1                | Live on `f26a935`; the `pa5` tag does not exist yet |
+| 1. Public URL and version | 1                | Live on `3a8fdc3`; the `pa5` tag does not exist yet |
 | 2. Deploy and roll back   | 1                | Done and rehearsed on the production VM             |
-| 3. FAQ entries we rely on | 2                | Built, tested and deployed                          |
+| 3. FAQ entries we rely on | 2                | Deployed; all six steps run on the live site        |
 | 4. Observability tools    | 3                | Not done                                            |
 | 5. SLO and alert          | 3                | Not done                                            |
 | 6. Load test              | 4                | Not done                                            |
@@ -29,11 +29,11 @@ On 20 December 2026 the version endpoint returned:
 
 ```json
 {
-  "commit": "f26a935c8725569aa1a1abb0dfd8e2055972f65c",
-  "shortCommit": "f26a935",
+  "commit": "3a8fdc3de8d352687d72c1102babe5dc0419b49c",
+  "shortCommit": "3a8fdc3",
   "tag": null,
   "ref": "origin/main",
-  "builtAt": "2026-12-19T16:57:22.890Z"
+  "builtAt": "2026-12-19T17:36:20.490Z"
 }
 ```
 
@@ -132,6 +132,11 @@ The rules, errors and endpoints are in [the appeals contract](docs/contract/appe
   student has not appealed, or add one that was missed.
 - **Labs without a deadline.** The FAQ does not cover them. They can be published at any time, and
   publishing closes them, so a later submission never replaces a published mark.
+
+**Checked on the live site.** On 20 December 2026 we ran all six walkthrough steps on
+<https://leetkob.site> at commit `3a8fdc3`, with the marking accounts. Student 1 got 10/10. Student 2
+got 7/10, with line 28 as evidence, then 10/10 once the appeal had been rejected, reopened and
+accepted. Both refusals below came back as described.
 
 **For the walkthrough:** leave the deadline empty when creating the lab, or set one a few minutes
 ahead. Publish is refused until it passes, and a lab's deadline cannot be edited afterwards.

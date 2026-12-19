@@ -131,6 +131,7 @@ By hand: Opened and merged the PR, deployed `f26a935`, and decided to keep the T
 
 Tool: Claude Code, directed by the member responsible for deployment and appeals.
 Asked for: A script of the six marking steps with two sample C++ programs, and separate accounts for the markers.
-Kept: The script in `docs/walkthrough/`, checked step by step in Chrome against a local server with the real hard rules and a fake judge and model; and `deploy/marking-accounts.sh`, which prints random passwords once and stores only their hashes.
+Kept: The script in `docs/walkthrough/`, checked first in Chrome against a local server with a fake judge and model, then on `leetkob.site` with the real sandbox and Gemini; and `deploy/marking-accounts.sh`, which prints random passwords once and stores only their hashes.
 Changed: The demo accounts are no longer reused for marking, because `PA3.md` published their default password. The same script has an option that locks them.
-Rejected: Nothing so far. The script has not been run on the live deployment yet, so its C++ samples and the model verdicts are still unchecked there.
+Rejected: The assistant's first version of step 6. It copied student 2's submission ID to the clipboard and then had us copy a second command, which overwrote the ID. The automated local check never used the clipboard, so it missed this; running the steps by hand on the live site caught it. The script now prints the ID and asks for it last.
+By hand: Created the accounts on the VM and ran all six steps on `leetkob.site` at commit `3a8fdc3`. Both C++ samples were judged `AC`, and the marks, the appeal history and the 409 and 404 refusals matched the script.

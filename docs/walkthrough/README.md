@@ -95,26 +95,35 @@ Dừng lại vài giây ở lịch sử khiếu nại của SV2. Nó ghi đủ a
 
 Giao diện không bao giờ cho SV1 thấy bài của SV2, nên bước này gửi yêu cầu thẳng tới API.
 
-1. Ở cửa sổ SV2, nhấn F12, mở **Console** và chạy lệnh sau để copy mã bài nộp:
+1. Ở cửa sổ SV1, nhấn F12, mở **Console**, dán đoạn sau rồi nhấn Enter. Đoạn này chỉ tạo hàm, chưa
+   gửi gì, nên Console hiện `undefined`:
 
    ```js
-   copy(document.querySelector('.mono-chip').title);
+   var appeal = (id) =>
+     fetch(`/submissions/${id}/appeals`, {
+       method: 'POST',
+       headers: {
+         'Content-Type': 'application/json',
+         Authorization: `Bearer ${sessionStorage.getItem('leetkob_token')}`
+       },
+       body: JSON.stringify({ constraintId: 'C1', message: 'Not my submission.' })
+     }).then((res) => res.json());
    ```
 
-2. Ở cửa sổ SV1, mở **Console**, thay `SUBMISSION_ID` bằng mã vừa copy rồi chạy:
+2. Ở cửa sổ SV2, mở **Console**, chạy lệnh sau rồi copy mã in ra (phần trong dấu nháy):
 
    ```js
-   await fetch('/submissions/SUBMISSION_ID/appeals', {
-     method: 'POST',
-     headers: {
-       'Content-Type': 'application/json',
-       Authorization: `Bearer ${sessionStorage.getItem('leetkob_token')}`
-     },
-     body: JSON.stringify({ constraintId: 'C1', message: 'Not my submission.' })
-   }).then((res) => res.json());
+   document.querySelector('.mono-chip').title;
    ```
 
-Nếu Chrome chặn việc dán, gõ `allow pasting` rồi nhấn Enter trước.
+3. Ở cửa sổ SV1, gõ lệnh sau với mã vừa copy, rồi nhấn Enter:
+
+   ```js
+   await appeal('SUBMISSION_ID');
+   ```
+
+Nếu Chrome chặn việc dán, gõ `allow pasting` rồi nhấn Enter trước. Phải dán đủ cả mã: mã thiếu cũng
+trả về 404, nên không chứng minh được gì.
 
 **Phải thấy:** `status: 404`, `type: ".../problems/submission-not-found"`.
 
