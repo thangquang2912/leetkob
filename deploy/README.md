@@ -115,6 +115,19 @@ If any step fails, the app services stay stopped. Fix the cause and deploy again
 The seed script prompts for one demo password and creates one admin, two TAs in different
 classes, and two students in the first TA's class. Use synthetic identities only.
 
+### Accounts for marking
+
+```bash
+sudo bash /opt/leetkob/app/deploy/marking-accounts.sh               # create, or set new passwords
+sudo bash /opt/leetkob/app/deploy/marking-accounts.sh --lock-demo   # lock admin, ta1, ta2, student1, student2
+```
+
+The first command creates `marker-admin`, `marker-ta`, `marker-student1` and `marker-student2` in
+the class `PA5 Marking`. It prints their random passwords once, as a table for `ACCESS.md`, which is
+git-ignored and goes only into the submission zip. Running it again replaces the passwords and signs
+those users out, so do not run it after the zip is handed in. The second command is needed because
+`PA3.md` published the demo accounts' default password; their labs and marks stay.
+
 Check the running deployment:
 
 ```bash

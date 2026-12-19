@@ -170,6 +170,15 @@ export class SqliteStore implements ReviewQueueStore {
     };
   }
 
+  /** Sets a new password and signs the user out everywhere. */
+  resetPassword(userId: string, passwordHash: string): void {
+    const id = userId.toLowerCase();
+    this.runInTransaction(() => {
+      this.db.prepare(`UPDATE users SET password_hash = ? WHERE user_id = ?`).run(passwordHash, id);
+      this.db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(id);
+    });
+  }
+
   createSession(userId: string, token: string, expiresAt: string | null = null): void {
     this.db
       .prepare(
