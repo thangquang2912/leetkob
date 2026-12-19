@@ -3,18 +3,18 @@
 LeeTKOB · CSC13114 · team 23120353, 23120394, 23120396
 
 **Draft, 19 December 2026.** Sections 1 and 2 are finished and describe the live deployment.
-Section 3 covers the behaviour that is built so far. Sections 4 to 8 are not done yet and say so.
+Section 3 is built and tested but not deployed yet. Sections 4 to 8 are not done yet and say so.
 
-| Section                   | Rubric criterion | Status                                                   |
-| ------------------------- | ---------------- | -------------------------------------------------------- |
-| 1. Public URL and version | 1                | Live on `e2b6a40`; the `pa5` tag does not exist yet      |
-| 2. Deploy and roll back   | 1                | Done and rehearsed on the production VM                  |
-| 3. FAQ entries we rely on | 2                | Publishing and live judge status work; appeals not built |
-| 4. Observability tools    | 3                | Not done                                                 |
-| 5. SLO and alert          | 3                | Not done                                                 |
-| 6. Load test              | 4                | Not done                                                 |
-| 7. Post-mortem            | 5                | Not done                                                 |
-| 8. Walkthrough recording  | fallback         | Not done; recorded after the `pa5` tag                   |
+| Section                   | Rubric criterion | Status                                              |
+| ------------------------- | ---------------- | --------------------------------------------------- |
+| 1. Public URL and version | 1                | Live on `e2b6a40`; the `pa5` tag does not exist yet |
+| 2. Deploy and roll back   | 1                | Done and rehearsed on the production VM             |
+| 3. FAQ entries we rely on | 2                | Built and tested; not deployed yet                  |
+| 4. Observability tools    | 3                | Not done                                            |
+| 5. SLO and alert          | 3                | Not done                                            |
+| 6. Load test              | 4                | Not done                                            |
+| 7. Post-mortem            | 5                | Not done                                            |
+| 8. Walkthrough recording  | fallback         | Not done; recorded after the `pa5` tag              |
 
 ## 1. Public URL and version endpoint
 
@@ -98,11 +98,42 @@ We rehearsed this on production on 15 December 2026: we deployed `pa4`, and one
 | FAQ-09         | A TA who confirms a violation must give at least one evidence line.                                                                                             | [review-queue.service.ts](src/services/review-queue.service.ts) |
 | FAQ-12         | Publish is refused with `publish-blocked` while a queued verdict is unreviewed. Publishing twice does not change the first result.                              | [review-queue.service.ts](src/services/review-queue.service.ts) |
 
-**Judge status.** The student's page asks the server for the status every 1.5 seconds while a
-submission is `queued` or `judging`, so the result appears without a reload.
+**Live updates.** The student and TA pages ask the server for changes every 1.5 seconds while a
+submission is `queued` or `judging`, and every 5 seconds otherwise. Judge status, published marks,
+new appeals and decisions appear without a reload. We chose polling over a push channel because it
+needs no long-lived connections through Nginx, and a few seconds' delay is acceptable here.
 
-**Appeals are not built yet.** The FAQ entry that says whether a rejected appeal can be reopened
-will be cited here together with that feature.
+### Appeals
+
+The rules, errors and endpoints are in [the appeals contract](docs/contract/appeals.md), checked by
+[its tests](test/appeals.contract.test.ts).
+
+- After Publish, a student can appeal each deduction on their own submission once.
+- A TA of the class accepts or rejects it, and must give a reason. The student sees the reason.
+- An accepted appeal waives the deduction, so the published mark changes immediately. The deduction
+  stays visible, with who changed it, when and why.
+- A TA can reopen a rejected appeal and decide again. Every earlier step stays in the history.
+- A published deduction cannot be changed any other way.
+
+**Reopening: FAQ entry still to be cited.** We have not yet checked which entry covers it.
+`APPEAL_REOPEN_ENABLED=0` in `/etc/leetkob/api.env` turns reopening off.
+
+The two refusals in the walkthrough:
+
+| Attempt                                        | Response                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------- |
+| A student appeals before Publish               | `409`, type `lab-not-published`. The form on the student's page shows it. |
+| A student appeals another student's submission | `404`, type `submission-not-found`, the same as for an unknown ID         |
+
+The pages never show a student someone else's submission, so the second one needs a direct request.
+`TOKEN` is the `token` that `POST /auth/login` returns for student 1, and `SUBMISSION_ID` is student
+2's submission (hover over the short ID on either page to see the full one):
+
+```bash
+curl -i -X POST "https://leetkob.site/submissions/$SUBMISSION_ID/appeals" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"constraintId":"C1","message":"Not my submission."}'
+```
 
 ## 4. Observability tools
 
