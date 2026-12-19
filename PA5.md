@@ -88,15 +88,21 @@ We rehearsed this on production on 15 December 2026: we deployed `pa4`, and one
 
 ## 3. Product owners' FAQ entries we rely on
 
-| Entry          | What our deployment does                                                                                                                                        | Where                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| FAQ-01         | A student cannot read another student's submission.                                                                                                             | [end-to-end test](test/e2e-flow.test.ts)                        |
-| FAQ-02, FAQ-06 | Students see the statement, the constraints, the deductions and the review notice, but never the test data.                                                     | [lab.service.ts](src/services/lab.service.ts)                   |
-| FAQ-03         | A submission after the lab's deadline is refused with `deadline-passed`.                                                                                        | [submission.service.ts](src/services/submission.service.ts)     |
-| FAQ-05         | Source code over 64 KB is refused with `submission-too-large`.                                                                                                  | [submission.service.ts](src/services/submission.service.ts)     |
-| FAQ-08, FAQ-11 | Before Publish, a student sees the judge result but no constraint verdict, evidence or deduction. After Publish, they see only the violations the TA confirmed. | [student-mapper.ts](src/utils/student-mapper.ts)                |
-| FAQ-09         | A TA who confirms a violation must give at least one evidence line.                                                                                             | [review-queue.service.ts](src/services/review-queue.service.ts) |
-| FAQ-12         | Publish is refused with `publish-blocked` while a queued verdict is unreviewed. Publishing twice does not change the first result.                              | [review-queue.service.ts](src/services/review-queue.service.ts) |
+The entries are in the [product owners' FAQ](https://github.com/tkob-team/LeeTKOB-FAQ/blob/main/FAQ.md).
+
+| Entry          | What our deployment does                                                                                                                                                               | Where                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| FAQ-01         | A student cannot read another student's submission.                                                                                                                                    | [end-to-end test](test/e2e-flow.test.ts)                        |
+| FAQ-02, FAQ-06 | Students see the statement, the constraints, the deductions and the review notice, but never the test data.                                                                            | [lab.service.ts](src/services/lab.service.ts)                   |
+| FAQ-02         | Only a student's latest submission counts, whatever its verdict. The review queue, the 10% sample of passes and the marks ignore replaced submissions.                                 | [counting test](test/counted-submission.test.ts)                |
+| FAQ-03         | A submission after the lab's deadline is refused with `deadline-passed`.                                                                                                               | [submission.service.ts](src/services/submission.service.ts)     |
+| FAQ-03         | Publish also waits until every counted submission has been judged, because a submission received in time is valid however long the queue is.                                           | [counting test](test/counted-submission.test.ts)                |
+| FAQ-05         | Source code over 64 KB is refused with `submission-too-large`.                                                                                                                         | [submission.service.ts](src/services/submission.service.ts)     |
+| FAQ-08, FAQ-11 | Before Publish, a student sees the judge result but no constraint verdict, evidence or deduction. After Publish, they see only the violations the TA confirmed.                        | [student-mapper.ts](src/utils/student-mapper.ts)                |
+| FAQ-09         | A TA who confirms a violation must give at least one evidence line.                                                                                                                    | [review-queue.service.ts](src/services/review-queue.service.ts) |
+| FAQ-12         | Publish is refused with `deadline-not-passed` before the deadline, and with `publish-blocked` while a queued verdict is unreviewed. Publishing twice does not change the first result. | [review-queue.service.ts](src/services/review-queue.service.ts) |
+| FAQ-13         | A student can appeal each deduction for 7 days after Publish, with a message. The TA must give a reason to accept or reject.                                                           | [appeal tests](test/appeals.contract.test.ts)                   |
+| FAQ-14         | A student gets one appeal per deduction and cannot reopen it. A TA who finds their own mistake can.                                                                                    | [appeal tests](test/appeals.contract.test.ts)                   |
 
 **Live updates.** The student and TA pages ask the server for changes every 1.5 seconds while a
 submission is `queued` or `judging`, and every 5 seconds otherwise. Judge status, published marks,
@@ -115,8 +121,20 @@ The rules, errors and endpoints are in [the appeals contract](docs/contract/appe
 - A TA can reopen a rejected appeal and decide again. Every earlier step stays in the history.
 - A published deduction cannot be changed any other way.
 
-**Reopening: FAQ entry still to be cited.** We have not yet checked which entry covers it.
-`APPEAL_REOPEN_ENABLED=0` in `/etc/leetkob/api.env` turns reopening off.
+### Decisions where the FAQ leaves room, or where we differ
+
+- **Reopening a rejected appeal.** FAQ-14 says a student cannot reopen one, and that a TA can still
+  correct the mark later under FAQ-12. Our Reopen button is that correction: only a TA of the class
+  has it, and it needs a reason. `APPEAL_REOPEN_ENABLED=0` in `/etc/leetkob/api.env` turns it off.
+- **No manual mark change (differs from FAQ-12).** FAQ-12 lets a TA change a published mark through
+  an appeal or by hand. We built only the appeal route, so every change after Publish has the
+  student's objection and the TA's reason together. The cost: a TA cannot correct a deduction the
+  student has not appealed, or add one that was missed.
+- **Labs without a deadline.** The FAQ does not cover them. They can be published at any time, and
+  publishing closes them, so a later submission never replaces a published mark.
+
+**For the walkthrough:** leave the deadline empty when creating the lab, or set one a few minutes
+ahead. Publish is refused until it passes, and a lab's deadline cannot be edited afterwards.
 
 The two refusals in the walkthrough:
 
