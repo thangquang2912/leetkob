@@ -30,6 +30,8 @@ export interface StudentSubmissionDto {
   readonly submittedAt: string;
   readonly judgedAt: string | null;
   readonly testResults: SubmissionRecord['testResults'];
+  /** False once the student submits again: only the latest submission is marked (FAQ-02). */
+  readonly counted: boolean;
   readonly deductions: readonly StudentPublishedDeductionDto[] | null;
   readonly finalScore: number | null;
 }
@@ -38,7 +40,7 @@ export interface StudentSubmissionDto {
  * Formats a submission for a student caller.
  * Enforces FAQ-08: before Publish, all constraint verdicts, evidence, and deductions are strictly hidden.
  * After Publish, only TA-confirmed violation deductions are revealed (never rejected suggestions or unsure).
- * A submission judged after Publish stays hidden the same way until a TA has decided all its queued items.
+ * A submission that does not count, or that still has undecided items, stays hidden the same way.
  * A deduction whose appeal was accepted is waived and does not count in the final score.
  */
 export function toStudentSubmissionDto(
@@ -55,12 +57,14 @@ export function toStudentSubmissionDto(
     compileOutput: submission.compileOutput,
     submittedAt: submission.submittedAt,
     judgedAt: submission.judgedAt,
-    testResults: submission.testResults
+    testResults: submission.testResults,
+    counted: submission.counted
   };
 
   const ownReviews = labReviewDetails.filter((r) => r.submissionId === submission.submissionId);
   if (
     submission.status !== 'judged' ||
+    !submission.counted ||
     lab.publishedAt === null ||
     ownReviews.some((r) => r.status === 'pending')
   ) {

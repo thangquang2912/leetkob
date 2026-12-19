@@ -51,6 +51,17 @@ export interface LabDetailRecord extends LabRecord {
   readonly constraints: readonly LabConstraintSpec[];
 }
 
+export type PublishLabOutcome =
+  | { readonly ok: true; readonly publishedAt: string }
+  | { readonly ok: false; readonly blockedBy: 'deadline'; readonly deadline: string }
+  | { readonly ok: false; readonly blockedBy: 'judging'; readonly count: number }
+  | {
+      readonly ok: false;
+      readonly blockedBy: 'reviews';
+      readonly count: number;
+      readonly sampledNow: number;
+    };
+
 export interface SubmissionRecord {
   readonly submissionId: string;
   readonly labId: string;
@@ -62,6 +73,8 @@ export interface SubmissionRecord {
   readonly submittedAt: string;
   readonly judgedAt: string | null;
   readonly testResults: readonly SandboxTestResult[];
+  /** Whether this is the student's latest submission to the lab, the only one that is marked. */
+  readonly counted: boolean;
 }
 
 export interface JudgeJobRecord {

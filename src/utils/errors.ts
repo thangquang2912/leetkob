@@ -8,6 +8,8 @@ export type ProblemSlug =
   | 'invalid-request'
   | 'submission-too-large'
   | 'deadline-passed'
+  | 'deadline-not-passed'
+  | 'lab-already-published'
   | 'class-not-found'
   | 'lab-not-found'
   | 'submission-not-found'
@@ -16,6 +18,7 @@ export type ProblemSlug =
   | 'review-decision-final'
   | 'appeal-not-found'
   | 'lab-not-published'
+  | 'appeal-window-closed'
   | 'appeal-already-exists'
   | 'appeal-not-open'
   | 'appeal-not-rejected'
@@ -40,6 +43,8 @@ const PROBLEM_CATALOG: Record<ProblemSlug, { status: number; title: string }> = 
   'invalid-request': { status: 400, title: 'Invalid request' },
   'submission-too-large': { status: 413, title: 'Submission too large' },
   'deadline-passed': { status: 409, title: 'Lab deadline has passed' },
+  'deadline-not-passed': { status: 409, title: 'Lab deadline has not passed' },
+  'lab-already-published': { status: 409, title: 'Lab marks are already published' },
   'class-not-found': { status: 404, title: 'Class not found' },
   'lab-not-found': { status: 404, title: 'Lab not found' },
   'submission-not-found': { status: 404, title: 'Submission not found' },
@@ -48,6 +53,7 @@ const PROBLEM_CATALOG: Record<ProblemSlug, { status: number; title: string }> = 
   'review-decision-final': { status: 409, title: 'Review decision is final' },
   'appeal-not-found': { status: 404, title: 'Appeal not found' },
   'lab-not-published': { status: 409, title: 'Lab marks are not published' },
+  'appeal-window-closed': { status: 409, title: 'Appeal window is closed' },
   'appeal-already-exists': { status: 409, title: 'Appeal already exists' },
   'appeal-not-open': { status: 409, title: 'Appeal is not open' },
   'appeal-not-rejected': { status: 409, title: 'Appeal is not rejected' },

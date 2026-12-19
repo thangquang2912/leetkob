@@ -54,6 +54,7 @@ import type {
   LabDetailRecord,
   LabSummaryRecord,
   OpenAppealInput,
+  PublishLabOutcome,
   ReviewQueueDetailRecord,
   SaveAcceptedEvaluationInput,
   SaveJudgeOnlyInput,
@@ -311,10 +312,11 @@ export class SqliteStore implements ReviewQueueStore {
              FROM labs l
              JOIN classes c ON c.class_id = l.class_id
              LEFT JOIN (
-               SELECT lab_id, COUNT(*) AS pending_cnt
-               FROM review_queue
-               WHERE status = 'pending'
-               GROUP BY lab_id
+               SELECT q.lab_id, COUNT(*) AS pending_cnt
+               FROM review_queue q
+               JOIN counted_submissions c ON c.submission_id = q.submission_id
+               WHERE q.status = 'pending'
+               GROUP BY q.lab_id
              ) rq ON rq.lab_id = l.lab_id
              ${whereClause}
              ORDER BY l.created_at DESC`
@@ -540,7 +542,9 @@ export class SqliteStore implements ReviewQueueStore {
     const row = this.db
       .prepare(
         `SELECT submission_id, lab_id, student_id, source_code, status,
-                judge_verdict, compile_output, submitted_at, judged_at
+                judge_verdict, compile_output, submitted_at, judged_at,
+                EXISTS (SELECT 1 FROM counted_submissions c
+                         WHERE c.submission_id = submissions.submission_id) AS counted
          FROM submissions WHERE submission_id = ?`
       )
       .get(normalized);
@@ -575,7 +579,8 @@ export class SqliteStore implements ReviewQueueStore {
       compileOutput: optStr(row['compile_output']),
       submittedAt: reqStr(row['submitted_at'], 'submitted_at'),
       judgedAt: optStr(row['judged_at']),
-      testResults
+      testResults,
+      counted: reqNum(row['counted'], 'counted') === 1
     };
   }
 
@@ -586,14 +591,14 @@ export class SqliteStore implements ReviewQueueStore {
             .prepare(
               `SELECT submission_id FROM submissions
                WHERE lab_id = ? AND student_id = ?
-               ORDER BY submitted_at DESC, submission_id ASC`
+               ORDER BY submitted_at DESC, rowid DESC`
             )
             .all(labId.toLowerCase(), studentId.toLowerCase())
         : this.db
             .prepare(
               `SELECT submission_id FROM submissions
                WHERE lab_id = ?
-               ORDER BY submitted_at DESC, submission_id ASC`
+               ORDER BY submitted_at DESC, rowid DESC`
             )
             .all(labId.toLowerCase());
 
@@ -965,10 +970,11 @@ export class SqliteStore implements ReviewQueueStore {
   listReviewRecordsByLab(labId: string): Promise<readonly ReviewQueueRecord[]> {
     const rows = this.db
       .prepare(
-        `SELECT review_id, lab_id, submission_id, reason, status, queued_at
-         FROM review_queue
-         WHERE lab_id = ?
-         ORDER BY queued_at ASC, review_id ASC`
+        `SELECT q.review_id, q.lab_id, q.submission_id, q.reason, q.status, q.queued_at
+         FROM review_queue q
+         JOIN counted_submissions c ON c.submission_id = q.submission_id
+         WHERE q.lab_id = ?
+         ORDER BY q.queued_at ASC, q.review_id ASC`
       )
       .all(labId.toLowerCase());
     return Promise.resolve(
@@ -992,6 +998,7 @@ export class SqliteStore implements ReviewQueueStore {
                 rq.reason, rq.status, rq.ta_verdict, rq.ta_evidence_json, rq.ta_note,
                 s.source_code, rq.queued_at, rq.reviewed_by, rq.reviewed_at
          FROM review_queue rq
+         JOIN counted_submissions c ON c.submission_id = rq.submission_id
          JOIN submissions s ON s.submission_id = rq.submission_id
          JOIN users u ON u.user_id = s.student_id
          JOIN lab_constraints lc ON lc.lab_id = rq.lab_id AND lc.constraint_id = rq.constraint_id
@@ -1034,7 +1041,11 @@ export class SqliteStore implements ReviewQueueStore {
 
   countPendingReviewItems(labId: string): number {
     const row = this.db
-      .prepare(`SELECT COUNT(*) AS cnt FROM review_queue WHERE lab_id = ? AND status = 'pending'`)
+      .prepare(
+        `SELECT COUNT(*) AS cnt
+           FROM review_queue q JOIN counted_submissions c ON c.submission_id = q.submission_id
+          WHERE q.lab_id = ? AND q.status = 'pending'`
+      )
       .get(labId.toLowerCase());
     return row ? reqNum(row['cnt'], 'cnt') : 0;
   }
@@ -1118,6 +1129,7 @@ export class SqliteStore implements ReviewQueueStore {
                          WHERE rq.submission_id = cv.submission_id
                            AND rq.constraint_id = cv.constraint_id) AS queued
            FROM constraint_verdicts cv
+           JOIN counted_submissions c ON c.submission_id = cv.submission_id
            JOIN submissions s ON s.submission_id = cv.submission_id
           WHERE s.lab_id = ? AND cv.verdict = 'pass'
           ORDER BY s.submitted_at, s.rowid, cv.constraint_id`
@@ -1125,7 +1137,9 @@ export class SqliteStore implements ReviewQueueStore {
       .all(labId);
     const alreadySampledRow = this.db
       .prepare(
-        `SELECT COUNT(*) AS cnt FROM review_queue WHERE lab_id = ? AND reason = 'sampled_pass'`
+        `SELECT COUNT(*) AS cnt
+           FROM review_queue q JOIN counted_submissions c ON c.submission_id = q.submission_id
+          WHERE q.lab_id = ? AND q.reason = 'sampled_pass'`
       )
       .get(labId);
     const alreadySampled = alreadySampledRow ? reqNum(alreadySampledRow['cnt'], 'cnt') : 0;
@@ -1156,13 +1170,13 @@ export class SqliteStore implements ReviewQueueStore {
     labId: string,
     actorId: string,
     sample: PassSampleOptions = { rate: DEFAULT_PASS_SAMPLE_RATE, random: Math.random }
-  ): { ok: true; publishedAt: string } | { ok: false; pendingCount: number; sampledNow: number } {
+  ): PublishLabOutcome {
     const normalizedLabId = labId.toLowerCase();
     const normalizedActorId = actorId.toLowerCase();
 
     return this.runInTransaction(() => {
       const row = this.db
-        .prepare(`SELECT published_at FROM labs WHERE lab_id = ?`)
+        .prepare(`SELECT published_at, deadline FROM labs WHERE lab_id = ?`)
         .get(normalizedLabId);
       if (!row) {
         throw new Error(`Lab '${normalizedLabId}' does not exist`);
@@ -1173,14 +1187,28 @@ export class SqliteStore implements ReviewQueueStore {
         return { ok: true as const, publishedAt: existingPublishedAt };
       }
 
+      // FAQ-12: the class can still submit. A lab without a deadline closes when it is published.
+      const deadline = optStr(row['deadline']);
+      if (deadline !== null && Date.now() <= Date.parse(deadline)) {
+        return { ok: false as const, blockedBy: 'deadline' as const, deadline };
+      }
+      // FAQ-03: a submission received in time still counts, however long the judge queue is.
+      const judgingRow = this.db
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM counted_submissions
+            WHERE lab_id = ? AND status IN ('queued', 'judging')`
+        )
+        .get(normalizedLabId);
+      const judging = judgingRow ? reqNum(judgingRow['cnt'], 'cnt') : 0;
+      if (judging > 0) {
+        return { ok: false as const, blockedBy: 'judging' as const, count: judging };
+      }
+
       // The human gate: draw the random pass sample first, then refuse while anything is pending.
       const sampledNow = this.topUpPassSample(normalizedLabId, sample);
-      const pendingRow = this.db
-        .prepare(`SELECT COUNT(*) AS cnt FROM review_queue WHERE lab_id = ? AND status = 'pending'`)
-        .get(normalizedLabId);
-      const pendingCount = pendingRow ? reqNum(pendingRow['cnt'], 'cnt') : 0;
-      if (pendingCount > 0) {
-        return { ok: false as const, pendingCount, sampledNow };
+      const count = this.countPendingReviewItems(normalizedLabId);
+      if (count > 0) {
+        return { ok: false as const, blockedBy: 'reviews' as const, count, sampledNow };
       }
 
       const now = new Date().toISOString();

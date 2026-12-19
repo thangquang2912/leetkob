@@ -196,6 +196,10 @@ export function TaCreateLabPage({ onAlert }: TaCreateLabPageProps) {
                 value={deadlineLocal}
                 onChange={(e) => setDeadlineLocal(e.target.value)}
               />
+              <span className="muted">
+                Marks can be published only after the deadline. Without one, publishing closes the
+                lab.
+              </span>
             </label>
           </div>
 

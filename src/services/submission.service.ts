@@ -75,6 +75,15 @@ export function submitLabSolution(
     };
   }
 
+  // A later submission would replace the one already marked (FAQ-02).
+  if (lab.publishedAt !== null) {
+    return {
+      ok: false,
+      slug: 'lab-already-published',
+      detail: 'The marks of this lab are published, so it takes no more submissions.'
+    };
+  }
+
   const created = store.createSubmissionAndEnqueueJob({
     labId: lab.labId,
     studentId: principal.userId,

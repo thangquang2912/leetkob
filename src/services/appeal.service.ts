@@ -9,6 +9,7 @@ import { toStudentViews } from './submission.service.js';
 import type { ServiceResult } from './types.js';
 
 const MAX_TEXT_LENGTH = 2000;
+const APPEAL_WINDOW_DAYS = 7; // FAQ-13
 
 export interface LabAppealDto extends AppealDto {
   readonly submissionId: string;
@@ -77,6 +78,14 @@ export function openAppeal(
       ok: false,
       slug: 'lab-not-published',
       detail: 'You can appeal a deduction only after the TA has published the marks of this lab.'
+    };
+  }
+
+  if (Date.now() > Date.parse(lab.publishedAt) + APPEAL_WINDOW_DAYS * 86_400_000) {
+    return {
+      ok: false,
+      slug: 'appeal-window-closed',
+      detail: `Appeals are accepted for ${String(APPEAL_WINDOW_DAYS)} days after the marks are published (FAQ-13).`
     };
   }
 

@@ -72,6 +72,22 @@ CREATE TABLE IF NOT EXISTS submissions (
   judged_at TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_submissions_student
+  ON submissions(lab_id, student_id, submitted_at);
+
+-- FAQ-02: only a student's latest submission to a lab counts, whatever its verdict. The review
+-- queue, the pass sample, Publish and the marks read counted submissions only.
+CREATE VIEW IF NOT EXISTS counted_submissions AS
+SELECT s.submission_id, s.lab_id, s.status
+  FROM submissions s
+ WHERE NOT EXISTS (
+   SELECT 1 FROM submissions newer
+    WHERE newer.lab_id = s.lab_id
+      AND newer.student_id = s.student_id
+      AND (newer.submitted_at > s.submitted_at
+           OR (newer.submitted_at = s.submitted_at AND newer.rowid > s.rowid))
+ );
+
 CREATE TABLE IF NOT EXISTS submission_test_results (
   submission_id TEXT NOT NULL REFERENCES submissions(submission_id) ON DELETE CASCADE,
   test_index INTEGER NOT NULL,

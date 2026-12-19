@@ -153,6 +153,7 @@ export interface StudentSubmissionDto {
   readonly compileOutput: string | null;
   readonly submittedAt: string;
   readonly judgedAt: string | null;
+  readonly counted: boolean;
   readonly testResults: readonly SubmissionTestResultDto[];
   readonly deductions: readonly StudentPublishedDeductionDto[] | null;
   readonly finalScore: number | null;
@@ -176,6 +177,7 @@ export interface TaSubmissionDto {
   readonly judgeVerdict: JudgeVerdict | null;
   readonly submittedAt: string;
   readonly judgedAt: string | null;
+  readonly counted: boolean;
   readonly constraintVerdicts: readonly TaConstraintVerdictDto[];
 }
 

@@ -324,6 +324,9 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                           <div className="row-gap">
                             <strong>{sub.studentUsername}</strong>
                             <span className="pill">{sub.status}</span>
+                            {sub.counted ? null : (
+                              <span className="pill">Replaced by a later submission</span>
+                            )}
                             {sub.judgeVerdict ? (
                               <span className={pillClassForVerdict(sub.judgeVerdict)}>
                                 {sub.judgeVerdict}

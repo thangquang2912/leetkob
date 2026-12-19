@@ -205,8 +205,16 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                   />
                 </label>
                 <div className="row-end">
-                  <button type="submit" className="btn btn-primary" disabled={submitting}>
-                    {submitting ? 'Submitting...' : 'Submit Solution'}
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={submitting || Boolean(lab.publishedAt)}
+                  >
+                    {lab.publishedAt
+                      ? 'Closed: marks are published'
+                      : submitting
+                        ? 'Submitting...'
+                        : 'Submit Solution'}
                   </button>
                 </div>
               </form>
@@ -214,7 +222,13 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
 
             <div className="card">
               <div className="row-between mb-sm">
-                <h2>My Submissions</h2>
+                <div>
+                  <h2>My Submissions</h2>
+                  <span className="muted">
+                    Only your latest submission is marked. You can appeal a deduction for 7 days
+                    after marks are published.
+                  </span>
+                </div>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -267,7 +281,11 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                         <pre className="statement-box">{sub.compileOutput}</pre>
                       ) : null}
 
-                      {sub.deductions === null ? (
+                      {!sub.counted ? (
+                        <div className="muted">
+                          Not marked: you submitted again, and only your latest submission counts.
+                        </div>
+                      ) : sub.deductions === null ? (
                         <>
                           <div className="muted">
                             Constraint review status: hidden until TA reviews and publishes marks
