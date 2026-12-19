@@ -217,7 +217,7 @@ export async function decideReviewItem(
 
   const normalizedReviewId = rawReviewId.toLowerCase();
   const note = typeof body['note'] === 'string' ? body['note'].trim() : null;
-  const updated = store.recordTaReviewDecision({
+  const outcome = store.recordTaReviewDecision({
     labId: normalizedLabId,
     reviewId: normalizedReviewId,
     actorId: principal.userId,
@@ -226,7 +226,14 @@ export async function decideReviewItem(
     note
   });
 
-  if (!updated) {
+  if (outcome === 'final') {
+    return {
+      ok: false,
+      slug: 'review-decision-final',
+      detail: 'This decision is already published. Only an appeal can change it.'
+    };
+  }
+  if (outcome === 'not-found') {
     return {
       ok: false,
       slug: 'review-not-found',

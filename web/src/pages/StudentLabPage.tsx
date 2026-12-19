@@ -273,7 +273,9 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                             Constraint review status: hidden until TA reviews and publishes marks
                             (FAQ-08).
                           </div>
-                          {sub.judgeVerdict === 'AC' && lab.constraints.length > 0 ? (
+                          {!lab.publishedAt &&
+                          sub.judgeVerdict === 'AC' &&
+                          lab.constraints.length > 0 ? (
                             <AppealForm
                               constraints={lab.constraints}
                               onSubmit={(constraintId, message) =>

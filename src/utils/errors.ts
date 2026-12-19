@@ -13,6 +13,7 @@ export type ProblemSlug =
   | 'submission-not-found'
   | 'review-not-found'
   | 'publish-blocked'
+  | 'review-decision-final'
   | 'appeal-not-found'
   | 'lab-not-published'
   | 'appeal-already-exists'
@@ -44,6 +45,7 @@ const PROBLEM_CATALOG: Record<ProblemSlug, { status: number; title: string }> = 
   'submission-not-found': { status: 404, title: 'Submission not found' },
   'review-not-found': { status: 404, title: 'Review item not found' },
   'publish-blocked': { status: 409, title: 'Publish blocked by pending reviews' },
+  'review-decision-final': { status: 409, title: 'Review decision is final' },
   'appeal-not-found': { status: 404, title: 'Appeal not found' },
   'lab-not-published': { status: 409, title: 'Lab marks are not published' },
   'appeal-already-exists': { status: 409, title: 'Appeal already exists' },

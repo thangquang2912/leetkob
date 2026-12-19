@@ -1039,7 +1039,11 @@ export class SqliteStore implements ReviewQueueStore {
     return row ? reqNum(row['cnt'], 'cnt') : 0;
   }
 
-  recordTaReviewDecision(input: TaReviewDecisionInput): boolean {
+  /**
+   * Records a TA decision. Once the lab is published, a decision already made is final, because the
+   * student has seen it: only an appeal changes it. Items still pending can always be decided.
+   */
+  recordTaReviewDecision(input: TaReviewDecisionInput): 'recorded' | 'not-found' | 'final' {
     const now = new Date().toISOString();
     const labId = input.labId.toLowerCase();
     const reviewId = input.reviewId.toLowerCase();
@@ -1048,12 +1052,16 @@ export class SqliteStore implements ReviewQueueStore {
     return this.runInTransaction(() => {
       const existing = this.db
         .prepare(
-          `SELECT status, ta_verdict, ta_evidence_json
-           FROM review_queue WHERE review_id = ? AND lab_id = ?`
+          `SELECT q.status, q.ta_verdict, l.published_at
+           FROM review_queue q JOIN labs l ON l.lab_id = q.lab_id
+           WHERE q.review_id = ? AND q.lab_id = ?`
         )
         .get(reviewId, labId);
       if (!existing) {
-        return false;
+        return 'not-found';
+      }
+      if (existing['status'] === 'reviewed' && optStr(existing['published_at']) !== null) {
+        return 'final';
       }
 
       const evidenceJson = JSON.stringify(input.evidence);
@@ -1093,7 +1101,7 @@ export class SqliteStore implements ReviewQueueStore {
           now
         );
 
-      return true;
+      return 'recorded';
     });
   }
 

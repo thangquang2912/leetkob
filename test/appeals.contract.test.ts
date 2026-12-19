@@ -343,6 +343,45 @@ describe('Appeals API', () => {
     });
   });
 
+  describe('marks after Publish', () => {
+    async function pendingReviewIds(): Promise<string[]> {
+      const queue = await call('GET', `/labs/${labId}/review-queue?pageSize=100`, 'ta1');
+      return queue.json<ReviewQueuePageDto>().items.map((item) => item.reviewId);
+    }
+
+    function review(reviewId: string, verdict: 'pass' | 'violation') {
+      return call('POST', `/labs/${labId}/review-queue/${reviewId}/decision`, 'ta1', {
+        verdict,
+        evidence: [EVIDENCE]
+      });
+    }
+
+    it('a review decision can change before Publish but is final after it', async () => {
+      const [first = ''] = await pendingReviewIds();
+      expect((await review(first, 'pass')).statusCode).toBe(200);
+      expect((await review(first, 'violation')).statusCode).toBe(200);
+      await reviewAndPublish();
+      expectProblem(await review(first, 'pass'), 409, 'review-decision-final');
+      expect((await view('student2', violatingId)).finalScore).toBe(4);
+    });
+
+    it('a submission judged after Publish shows no mark until a TA has decided every item', async () => {
+      await reviewAndPublish();
+      const lateId = await submit('student1', 'violation');
+      const lateView = async () =>
+        (await call('GET', `/submissions/${lateId}`, 'student1')).json<StudentSubmissionDto>();
+      const [first = '', second = ''] = await pendingReviewIds();
+
+      expect(await lateView()).toMatchObject({ deductions: null, finalScore: null });
+      expectProblem(await appeal('student1', lateId), 422, 'constraint-not-deducted');
+      expect((await review(first, 'violation')).statusCode).toBe(200);
+      expect(await lateView()).toMatchObject({ deductions: null, finalScore: null });
+      expect((await review(second, 'violation')).statusCode).toBe(200);
+      expect((await lateView()).finalScore).toBe(4);
+      expect((await appeal('student1', lateId)).statusCode).toBe(201);
+    });
+  });
+
   describe('GET /labs/{labId}/appeals', () => {
     it('gives the TA what is needed to decide, and the mark after the decision', async () => {
       const appealId = await openedAppealId();

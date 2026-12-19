@@ -38,6 +38,7 @@ export interface StudentSubmissionDto {
  * Formats a submission for a student caller.
  * Enforces FAQ-08: before Publish, all constraint verdicts, evidence, and deductions are strictly hidden.
  * After Publish, only TA-confirmed violation deductions are revealed (never rejected suggestions or unsure).
+ * A submission judged after Publish stays hidden the same way until a TA has decided all its queued items.
  * A deduction whose appeal was accepted is waived and does not count in the final score.
  */
 export function toStudentSubmissionDto(
@@ -57,7 +58,12 @@ export function toStudentSubmissionDto(
     testResults: submission.testResults
   };
 
-  if (submission.status !== 'judged' || lab.publishedAt === null) {
+  const ownReviews = labReviewDetails.filter((r) => r.submissionId === submission.submissionId);
+  if (
+    submission.status !== 'judged' ||
+    lab.publishedAt === null ||
+    ownReviews.some((r) => r.status === 'pending')
+  ) {
     return {
       ...base,
       deductions: null,
@@ -74,12 +80,8 @@ export function toStudentSubmissionDto(
   }
 
   const deductions: StudentPublishedDeductionDto[] = [];
-  for (const item of labReviewDetails) {
-    if (
-      item.submissionId === submission.submissionId &&
-      item.status === 'reviewed' &&
-      item.taVerdict === 'violation'
-    ) {
+  for (const item of ownReviews) {
+    if (item.taVerdict === 'violation') {
       const appeal = labAppeals.find(
         (a) => a.submissionId === submission.submissionId && a.constraintId === item.constraintId
       );

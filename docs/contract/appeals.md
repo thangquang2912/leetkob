@@ -123,6 +123,13 @@ Checks: token, role `ta`, `appealId`, the appeal, the body, reopening is enabled
 
 Returns `200` with the `Appeal`.
 
+### 4.5 Marks after Publish
+
+An appeal is the only way to change a published deduction:
+
+- `POST /labs/{labId}/review-queue/{reviewId}/decision` on an item that was already decided in a published lab returns `409 review-decision-final` (title: `Review decision is final`).
+- An item that is still pending, from a submission judged after Publish, can be decided as before. Until every queued item of that submission is decided, the student sees `deductions: null` and `finalScore: null`, and an appeal on it returns `422 constraint-not-deducted`.
+
 ## 5. Versioning and Change Policy
 
 The policy in [review-queue.md](review-queue.md), section 5, applies here.
