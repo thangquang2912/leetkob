@@ -5,6 +5,7 @@ import {
   requireRole,
   requireSqliteStore
 } from '../middlewares/auth.middleware.js';
+import { activeTraceId, injectTraceparent } from '../observability/trace-context.js';
 import {
   getSubmissionForPrincipal,
   listSubmissionsForLab,
@@ -12,6 +13,7 @@ import {
 } from '../services/submission.service.js';
 import type { TokenVerifier } from '../types.js';
 import { sendProblem } from '../utils/errors.js';
+import { trace } from '@opentelemetry/api';
 
 export interface SubmissionControllerDeps {
   readonly fullStore: SqliteStore | undefined;
@@ -45,10 +47,32 @@ export function createSubmissionController(deps: SubmissionControllerDeps) {
         return reply;
       }
 
-      const result = submitLabSolution(store, principal, request.params.labId, request.body);
+      const activeSpan = trace.getActiveSpan();
+      const traceparent = injectTraceparent();
+      const result = submitLabSolution(
+        store,
+        principal,
+        request.params.labId,
+        request.body,
+        traceparent
+      );
       if (!result.ok) {
         return sendProblem(reply, result.slug, result.detail, instance);
       }
+
+      if (activeSpan) {
+        activeSpan.setAttribute('submission.id', result.data.submissionId);
+      }
+      const traceId = activeTraceId();
+      request.log.info(
+        {
+          submissionId: result.data.submissionId,
+          jobId: result.data.jobId,
+          labId: request.params.labId.toLowerCase(),
+          ...(traceId !== undefined ? { traceId } : {})
+        },
+        'submission enqueued'
+      );
 
       return reply.code(202).send(result.data);
     },

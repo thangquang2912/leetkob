@@ -8,6 +8,7 @@ export interface ServerConfig {
   readonly sqliteDbPath: string;
   readonly demoTokens: ReadonlyMap<string, Principal>;
   readonly appealReopenEnabled: boolean;
+  readonly labCostCapUsd: number;
 }
 
 export interface SeedConfig {
@@ -60,12 +61,17 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 3000;
   const sqliteDbPath = nonEmpty(env['SQLITE_DB_PATH'], 'data/leetkob.db');
 
+  const rawCostCap = env['LAB_COST_CAP_USD'];
+  const parsedCostCap = rawCostCap && rawCostCap.trim() !== '' ? Number(rawCostCap) : NaN;
+  const labCostCapUsd = Number.isFinite(parsedCostCap) && parsedCostCap >= 0 ? parsedCostCap : 1.0;
+
   return {
     host,
     port,
     sqliteDbPath,
     demoTokens: buildDemoTokenMap(env),
-    appealReopenEnabled: nonEmpty(env['APPEAL_REOPEN_ENABLED'], '1') !== '0'
+    appealReopenEnabled: nonEmpty(env['APPEAL_REOPEN_ENABLED'], '1') !== '0',
+    labCostCapUsd
   };
 }
 

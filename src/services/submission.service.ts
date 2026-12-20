@@ -34,7 +34,8 @@ export function submitLabSolution(
   store: SqliteStore,
   principal: Principal,
   rawLabId: string,
-  rawBody: unknown
+  rawBody: unknown,
+  traceparent?: string
 ): ServiceResult<EnqueueSubmissionOutput> {
   if (!UUID_REGEX.test(rawLabId)) {
     return {
@@ -87,7 +88,8 @@ export function submitLabSolution(
   const created = store.createSubmissionAndEnqueueJob({
     labId: lab.labId,
     studentId: principal.userId,
-    sourceCode
+    sourceCode,
+    ...(traceparent !== undefined ? { traceparent } : {})
   });
 
   return { ok: true, data: created };

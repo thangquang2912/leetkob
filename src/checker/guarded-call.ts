@@ -6,12 +6,16 @@
 //   - evidence missing or not in the code   -> unsure (evidence_mismatch)
 // Evidence is checked against the stripped code the model saw and reported with the ORIGINAL line.
 
+import { SpanStatusCode } from '@opentelemetry/api';
 import type {
   ConstraintVerdictResult,
   EvidenceLine,
   LlmCallLogRecord,
   UnsureReason
 } from '../contracts.js';
+import { safeErrorInfo } from '../observability/logger.js';
+import type { AppMetrics, ModelCallOutcome } from '../observability/metrics.js';
+import { getTracer } from '../observability/telemetry.js';
 import { parseModelText, validateModelOutput, type ModelVerdict } from './schema.js';
 
 export interface ModelCallRequest {
@@ -46,6 +50,7 @@ export interface GuardedJudgeInput {
   readonly timeoutMs: number;
   readonly labCostCapUsd?: number;
   readonly currentLabCostUsd?: number;
+  readonly metrics?: AppMetrics;
 }
 
 export interface GuardedJudgeOutput {
@@ -216,83 +221,135 @@ export async function guardedJudge(input: GuardedJudgeInput): Promise<GuardedJud
   const ids = input.constraintIds;
   if (ids.length === 0) return { verdicts: [], callLog: null, costUsd: 0 };
 
-  const capReason = costCapReason(input);
-  if (capReason !== undefined) {
-    return { verdicts: allUnsure(ids, 'cost_cap', capReason), callLog: null, costUsd: 0 };
-  }
+  const tracer = getTracer();
+  return tracer.startActiveSpan(
+    'model.call',
+    {
+      attributes: {
+        'submission.id': input.solution,
+        'gen_ai.request.model': input.client.model
+      }
+    },
+    async (span): Promise<GuardedJudgeOutput> => {
+      const recordOutcome = (outcome: ModelCallOutcome, durationMs?: number): void => {
+        span.setAttribute('leetkob.model.outcome', outcome);
+        if (durationMs !== undefined) {
+          input.metrics?.recordModelCall(outcome, input.client.model, durationMs / 1000);
+        } else {
+          input.metrics?.recordModelCall(outcome, input.client.model);
+        }
+      };
 
-  const prompt = `${input.system}\n\n${input.user}`;
-  const started = Date.now();
-  const baseLog = {
-    timestamp: new Date(started).toISOString(),
-    solution: input.solution,
-    constraintsSent: [...ids],
-    prompt,
-    model: input.client.model
-  };
+      try {
+        const capReason = costCapReason(input);
+        if (capReason !== undefined) {
+          recordOutcome('cost_cap');
+          return { verdicts: allUnsure(ids, 'cost_cap', capReason), callLog: null, costUsd: 0 };
+        }
 
-  let response: ModelCallResponse | typeof TIMED_OUT;
-  try {
-    response = await callWithTimeout(input);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      verdicts: allUnsure(ids, 'schema_invalid', `no valid model output: ${message}`),
-      callLog: {
-        ...baseLog,
-        providerRequestId: null,
-        promptTokens: 0,
-        outputTokens: 0,
-        latencyMs: Date.now() - started,
-        estimatedCostUsd: 0,
-        error: message
-      },
-      costUsd: 0
-    };
-  }
+        const prompt = `${input.system}\n\n${input.user}`;
+        const started = Date.now();
+        const baseLog = {
+          timestamp: new Date(started).toISOString(),
+          solution: input.solution,
+          constraintsSent: [...ids],
+          prompt,
+          model: input.client.model
+        };
 
-  if (response === TIMED_OUT) {
-    return {
-      verdicts: allUnsure(ids, 'timeout', `no model answer within ${String(input.timeoutMs)} ms`),
-      callLog: {
-        ...baseLog,
-        providerRequestId: null,
-        promptTokens: 0,
-        outputTokens: 0,
-        latencyMs: Date.now() - started,
-        estimatedCostUsd: 0,
-        error: 'timeout'
-      },
-      costUsd: 0
-    };
-  }
+        let response: ModelCallResponse | typeof TIMED_OUT;
+        try {
+          response = await callWithTimeout(input);
+        } catch (error) {
+          const latencyMs = Date.now() - started;
+          const safeErr = safeErrorInfo(error);
+          span.setStatus({ code: SpanStatusCode.ERROR, message: safeErr.errorType });
+          span.setAttribute('error.type', safeErr.errorType);
+          if (safeErr.httpStatus !== undefined) {
+            span.setAttribute('http.response.status_code', safeErr.httpStatus);
+          }
+          recordOutcome('error', latencyMs);
+          const message = error instanceof Error ? error.message : String(error);
+          return {
+            verdicts: allUnsure(ids, 'schema_invalid', `no valid model output: ${message}`),
+            callLog: {
+              ...baseLog,
+              providerRequestId: null,
+              promptTokens: 0,
+              outputTokens: 0,
+              latencyMs,
+              estimatedCostUsd: 0,
+              error: message
+            },
+            costUsd: 0
+          };
+        }
 
-  const callLog: LlmCallLogRecord = {
-    ...baseLog,
-    model: response.model,
-    providerRequestId: response.providerRequestId,
-    promptTokens: response.promptTokens,
-    outputTokens: response.outputTokens,
-    latencyMs: Date.now() - started,
-    estimatedCostUsd: response.costUsd,
-    rawResponse: response.text
-  };
+        if (response === TIMED_OUT) {
+          const latencyMs = Date.now() - started;
+          span.setStatus({ code: SpanStatusCode.ERROR, message: 'timeout' });
+          recordOutcome('timeout', latencyMs);
+          return {
+            verdicts: allUnsure(
+              ids,
+              'timeout',
+              `no model answer within ${String(input.timeoutMs)} ms`
+            ),
+            callLog: {
+              ...baseLog,
+              providerRequestId: null,
+              promptTokens: 0,
+              outputTokens: 0,
+              latencyMs,
+              estimatedCostUsd: 0,
+              error: 'timeout'
+            },
+            costUsd: 0
+          };
+        }
 
-  const parsed = parseModelText(response.text);
-  const validated = parsed.ok ? validateModelOutput(dropMarkFields(parsed.value), ids) : undefined;
-  if (!validated?.ok) {
-    const why = validated ? validated.error : 'output is not JSON';
-    return {
-      verdicts: allUnsure(ids, 'schema_invalid', `model output failed the schema: ${why}`),
-      callLog: { ...callLog, error: `schema_invalid: ${why}` },
-      costUsd: response.costUsd
-    };
-  }
+        const latencyMs = Date.now() - started;
+        span.setAttribute('gen_ai.response.model', response.model);
+        span.setAttribute('gen_ai.usage.input_tokens', response.promptTokens);
+        span.setAttribute('gen_ai.usage.output_tokens', response.outputTokens);
+        span.setAttribute('leetkob.model.cost_usd', response.costUsd);
 
-  const byId = new Map(validated.verdicts.map((v) => [v.constraint, v]));
-  return {
-    verdicts: ids.map((id) => toResult(id, byId.get(id), input)),
-    callLog,
-    costUsd: response.costUsd
-  };
+        const callLog: LlmCallLogRecord = {
+          ...baseLog,
+          model: response.model,
+          providerRequestId: response.providerRequestId,
+          promptTokens: response.promptTokens,
+          outputTokens: response.outputTokens,
+          latencyMs,
+          estimatedCostUsd: response.costUsd,
+          rawResponse: response.text
+        };
+
+        const parsed = parseModelText(response.text);
+        const validated = parsed.ok
+          ? validateModelOutput(dropMarkFields(parsed.value), ids)
+          : undefined;
+        if (!validated?.ok) {
+          const why = validated ? validated.error : 'output is not JSON';
+          span.setStatus({ code: SpanStatusCode.ERROR, message: 'schema_invalid' });
+          recordOutcome('schema_invalid', latencyMs);
+          return {
+            verdicts: allUnsure(ids, 'schema_invalid', `model output failed the schema: ${why}`),
+            callLog: { ...callLog, error: `schema_invalid: ${why}` },
+            costUsd: response.costUsd
+          };
+        }
+
+        recordOutcome('ok', latencyMs);
+        const byId = new Map(validated.verdicts.map((v) => [v.constraint, v]));
+        return {
+          verdicts: ids.map((id) => toResult(id, byId.get(id), input)),
+          callLog,
+          costUsd: response.costUsd
+        };
+      } finally {
+        span.end();
+      }
+    }
+  );
 }
