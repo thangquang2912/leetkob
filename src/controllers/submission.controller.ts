@@ -5,6 +5,7 @@ import {
   requireRole,
   requireSqliteStore
 } from '../middlewares/auth.middleware.js';
+import { setRequestSubmissionId } from '../observability/request-context.js';
 import { activeTraceId, injectTraceparent } from '../observability/trace-context.js';
 import {
   getSubmissionForPrincipal,
@@ -60,6 +61,7 @@ export function createSubmissionController(deps: SubmissionControllerDeps) {
         return sendProblem(reply, result.slug, result.detail, instance);
       }
 
+      setRequestSubmissionId(request, result.data.submissionId);
       if (activeSpan) {
         activeSpan.setAttribute('submission.id', result.data.submissionId);
       }

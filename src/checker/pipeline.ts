@@ -14,6 +14,7 @@ import type {
   ConstraintVerdictResult,
   LabConstraintSpec
 } from '../contracts.js';
+import { safeErrorInfo } from '../observability/logger.js';
 import type { AppMetrics } from '../observability/metrics.js';
 import { getTracer } from '../observability/telemetry.js';
 import { activeTraceId } from '../observability/trace-context.js';
@@ -160,6 +161,13 @@ export async function runConstraintCheck(
           'model call skipped'
         );
       } else if (loggedCall.error !== undefined) {
+        const errorType =
+          loggedCall.error === 'timeout'
+            ? 'timeout'
+            : loggedCall.error.startsWith('schema_invalid:')
+              ? 'schema_invalid'
+              : 'model_error';
+        const { httpStatus } = safeErrorInfo(new Error(loggedCall.error));
         obs.logger?.warn(
           {
             submissionId: request.submissionId,
@@ -167,7 +175,8 @@ export async function runConstraintCheck(
             ...(traceId !== undefined ? { traceId } : {}),
             model: loggedCall.model,
             latencyMs: loggedCall.latencyMs,
-            errorType: loggedCall.error === 'timeout' ? 'timeout' : 'model_error'
+            errorType,
+            ...(httpStatus !== undefined ? { httpStatus } : {})
           },
           'model call failed'
         );

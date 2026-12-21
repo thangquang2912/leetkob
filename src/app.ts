@@ -7,6 +7,7 @@ import {
   type Span
 } from '@opentelemetry/api';
 import Fastify, {
+  LogController,
   type FastifyBaseLogger,
   type FastifyInstance,
   type FastifyRequest
@@ -15,6 +16,7 @@ import type { Logger } from 'pino';
 import { resolveSqliteStore } from './middlewares/auth.middleware.js';
 import { createServiceLogger } from './observability/logger.js';
 import { createAppMetrics, type AppMetrics } from './observability/metrics.js';
+import { getRequestSubmissionId } from './observability/request-context.js';
 import { getMeter, getTracer } from './observability/telemetry.js';
 import { activeTraceId } from './observability/trace-context.js';
 import { registerRoutes } from './routes/index.js';
@@ -51,7 +53,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   const baseLogger: FastifyBaseLogger = logger;
   const app = Fastify({
     loggerInstance: baseLogger,
-    disableRequestLogging: true
+    logController: new LogController({ disableRequestLogging: true })
   });
   const requestSpans = new WeakMap<FastifyRequest, RequestSpanState>();
   const fullStore = resolveSqliteStore(deps.store);
@@ -91,12 +93,14 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     }
 
     const traceId = state ? activeTraceId(state.ctx) : undefined;
+    const submissionId = getRequestSubmissionId(request);
     request.log.info(
       {
         method: request.method,
         route,
         statusCode,
         durationMs,
+        ...(submissionId !== undefined ? { submissionId } : {}),
         ...(traceId !== undefined ? { traceId } : {})
       },
       'request completed'

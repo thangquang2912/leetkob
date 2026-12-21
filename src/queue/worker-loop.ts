@@ -54,6 +54,7 @@ export async function processNextJob(deps: WorkerDependencies): Promise<boolean>
 
     const traceId = activeTraceId(parentCtx);
     let labIdForLog: string | undefined;
+    let submittedAtMs: number | undefined = Number.isFinite(createdAtMs) ? createdAtMs : undefined;
 
     try {
       const submission = deps.store.getSubmissionById(job.submissionId);
@@ -61,6 +62,10 @@ export async function processNextJob(deps: WorkerDependencies): Promise<boolean>
         throw new Error(`Submission '${job.submissionId}' not found for job '${job.jobId}'`);
       }
       labIdForLog = submission.labId;
+      const parsedSubmittedAt = Date.parse(submission.submittedAt);
+      if (Number.isFinite(parsedSubmittedAt)) {
+        submittedAtMs = parsedSubmittedAt;
+      }
 
       deps.logger?.info(
         {
@@ -145,9 +150,8 @@ export async function processNextJob(deps: WorkerDependencies): Promise<boolean>
           }
         );
 
-        const submittedMs = Date.parse(submission.submittedAt);
-        if (Number.isFinite(submittedMs)) {
-          deps.metrics?.recordEndToEndDuration((Date.now() - submittedMs) / 1000, nonAcVerdict);
+        if (submittedAtMs !== undefined) {
+          deps.metrics?.recordEndToEndDuration((Date.now() - submittedAtMs) / 1000, nonAcVerdict);
         }
         deps.logger?.info(
           {
@@ -213,9 +217,8 @@ export async function processNextJob(deps: WorkerDependencies): Promise<boolean>
       for (const v of checkerResult.verdicts) {
         deps.metrics?.recordVerdict(v.verdict, v.decidedBy);
       }
-      const submittedMs = Date.parse(submission.submittedAt);
-      if (Number.isFinite(submittedMs)) {
-        deps.metrics?.recordEndToEndDuration((Date.now() - submittedMs) / 1000, 'AC');
+      if (submittedAtMs !== undefined) {
+        deps.metrics?.recordEndToEndDuration((Date.now() - submittedAtMs) / 1000, 'AC');
       }
       deps.logger?.info(
         {
@@ -242,6 +245,9 @@ export async function processNextJob(deps: WorkerDependencies): Promise<boolean>
 
       const message = err instanceof Error ? err.message : 'Unknown worker error';
       deps.store.markJobFailed(job.jobId, job.submissionId, message);
+      if (submittedAtMs !== undefined) {
+        deps.metrics?.recordEndToEndDuration((Date.now() - submittedAtMs) / 1000, 'error');
+      }
       deps.logger?.error(
         {
           submissionId: job.submissionId,

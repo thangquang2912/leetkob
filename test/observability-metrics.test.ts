@@ -7,7 +7,8 @@ import {
   MeterProvider,
   MetricReader
 } from '@opentelemetry/sdk-metrics';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ConstraintCheckerFn, SandboxJudgeFn } from '../src/contracts.js';
 import { SqliteStore } from '../src/db/sqlite-store.js';
 import {
   END_TO_END_DURATION_BUCKETS_SECONDS,
@@ -16,6 +17,7 @@ import {
   createHistogramViews,
   registerDbObservableGauges
 } from '../src/observability/metrics.js';
+import { processNextJob } from '../src/queue/worker-loop.js';
 
 class TestMetricReader extends MetricReader {
   constructor() {
@@ -105,18 +107,22 @@ describe('Observability metrics and DB queue/cost gauges', () => {
     expect(queue.depth).toBe(2);
     expect(queue.oldestAgeSeconds).toBeGreaterThanOrEqual(74);
 
-    store.claimNextQueuedJob('worker-test');
+    const claimed = store.claimNextQueuedJob('worker-test');
+    expect(claimed).toBeDefined();
+    if (!claimed) {
+      throw new Error('Expected a queued job to be claimed');
+    }
     store.saveAcceptedEvaluation({
-      jobId: first.jobId,
+      jobId: claimed.jobId,
       labId,
-      submissionId: first.submissionId,
+      submissionId: claimed.submissionId,
       testResults: [{ testIndex: 1, verdict: 'AC', timeMs: 10 }],
       verdicts: [{ constraintId: 'C1', verdict: 'pass', evidence: [], decidedBy: 'model' }],
       reviewEntries: [],
       callLogs: [
         {
           timestamp: new Date().toISOString(),
-          solution: first.submissionId,
+          solution: claimed.submissionId,
           constraintsSent: ['C1'],
           prompt: 'prompt',
           model: 'gemini-3.1-flash-lite',
@@ -158,6 +164,46 @@ describe('Observability metrics and DB queue/cost gauges', () => {
     expect(e2eMetric?.dataPointType).toBe(DataPointType.HISTOGRAM);
     const firstHist = e2eMetric?.dataPoints[0]?.value as { buckets?: { boundaries: number[] } };
     expect(firstHist.buckets?.boundaries).toContain(60);
+
+    await meterProvider.shutdown();
+  });
+
+  it('records end-to-end duration with outcome "error" when a worker job fails', async () => {
+    store.createSubmissionAndEnqueueJob({
+      labId,
+      studentId,
+      sourceCode: 'int main() { return 0; }'
+    });
+
+    const reader = new TestMetricReader();
+    const meterProvider = new MeterProvider({
+      readers: [reader],
+      views: createHistogramViews()
+    });
+    const appMetrics = createAppMetrics(meterProvider.getMeter('leetkob-test'));
+
+    const failingJudge = vi.fn<SandboxJudgeFn>().mockRejectedValue(new Error('sandbox crashed'));
+    const unusedChecker = vi.fn<ConstraintCheckerFn>();
+
+    const processed = await processNextJob({
+      store,
+      judgeCpp: failingJudge,
+      checkConstraints: unusedChecker,
+      metrics: appMetrics
+    });
+    expect(processed).toBe(true);
+
+    const collected = await reader.collect();
+    const e2eMetric = collected.resourceMetrics.scopeMetrics
+      .flatMap((sm) => sm.metrics)
+      .find((m) => m.descriptor.name === METRIC_NAMES.endToEndDurationSeconds);
+
+    expect(e2eMetric).toBeDefined();
+    expect(e2eMetric?.dataPointType).toBe(DataPointType.HISTOGRAM);
+    const errorPoint = e2eMetric?.dataPoints.find((dp) => dp.attributes['outcome'] === 'error');
+    expect(errorPoint).toBeDefined();
+    const histValue = errorPoint?.value as { count?: number };
+    expect(histValue.count).toBe(1);
 
     await meterProvider.shutdown();
   });

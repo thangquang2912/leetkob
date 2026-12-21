@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../src/app.js';
 import { createConstraintChecker } from '../src/checker/pipeline.js';
 import type { ModelClient } from '../src/checker/guarded-call.js';
 import type { SandboxJudgeFn } from '../src/contracts.js';
@@ -144,6 +145,76 @@ describe('Observability structured logging and secret redaction', () => {
     expect(messages).toContain('hard rules completed');
     expect(messages).toContain('model call failed');
     expect(messages).toContain('verdict saved');
+
+    const modelFailedEntry = parsed.find((e) => e['msg'] === 'model call failed');
+    expect(modelFailedEntry?.['errorType']).toBe('model_error');
+    expect(modelFailedEntry?.['httpStatus']).toBe(500);
+  });
+
+  it('logs submissionId on request completed for submission routes and ignores non-UUID params', async () => {
+    const { stream, lines } = createMemoryLogStream();
+    const token = 'obs-student-session-token';
+    store.createSession(studentId, token);
+
+    const app = buildApp({
+      store,
+      verifyToken: (t) => store.getPrincipalByToken(t),
+      logger: createServiceLogger('leetkob-api', stream)
+    });
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: `/labs/${labId}/submissions`,
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json'
+      },
+      payload: { sourceCode: fakeSourceCode }
+    });
+    expect(createRes.statusCode).toBe(202);
+    const { submissionId } = createRes.json<{ submissionId: string }>();
+
+    const getRes = await app.inject({
+      method: 'GET',
+      url: `/submissions/${submissionId}`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    expect(getRes.statusCode).toBe(200);
+
+    const appealRes = await app.inject({
+      method: 'POST',
+      url: `/submissions/${submissionId}/appeals`,
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json'
+      },
+      payload: { constraintId: 'C1', message: 'Check before publish' }
+    });
+    expect(appealRes.statusCode).toBe(409);
+
+    const badParamRes = await app.inject({
+      method: 'GET',
+      url: `/submissions/not-a-uuid-${fakeApiKey}`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    expect(badParamRes.statusCode).toBe(400);
+
+    await app.close();
+
+    const allLogsText = lines.join('\n');
+    expect(allLogsText).not.toContain(fakeApiKey);
+    expect(allLogsText).not.toContain(token);
+    expect(allLogsText).not.toContain('#include');
+
+    const completed = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry['msg'] === 'request completed');
+
+    expect(completed).toHaveLength(4);
+    expect(completed[0]?.['submissionId']).toBe(submissionId);
+    expect(completed[1]?.['submissionId']).toBe(submissionId);
+    expect(completed[2]?.['submissionId']).toBe(submissionId);
+    expect(completed[3]?.['submissionId']).toBeUndefined();
   });
 
   it('redacts sensitive fields and strips raw error messages in safeErrorInfo', () => {

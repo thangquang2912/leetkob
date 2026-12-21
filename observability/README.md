@@ -54,9 +54,14 @@ Export both dashboard JSON files here after building them in Grafana Cloud:
 
 ## SLO & Alerts (`observability/alerts/`)
 
-- **SLO:** 95% of submissions reach a final judge result within 60 seconds (rolling 1-hour window).
-- **Alert 1:** share of submissions finished within 60s drops below 95% with at least 10 submissions in the window.
-- **Alert 2:** oldest queued job age stays above 60 seconds for 1 minute.
+- **SLO:** 95% of submissions reach a final judge result within 60 seconds (rolling 1-hour window). Failed jobs (`outcome="error"`) count in the denominator (total submissions) and do **not** count as meeting the 60-second target:
+  ```promql
+  (sum(increase(submission_end_to_end_duration_seconds_bucket{le="60", outcome!="error"}[1h])) or vector(0))
+  /
+  sum(increase(submission_end_to_end_duration_seconds_count[1h]))
+  ```
+- **Alert 1:** share of submissions finished within 60s drops below 95% with at least 10 submissions in the window (`sum(increase(submission_end_to_end_duration_seconds_count[1h])) >= 10`, using the query above so `outcome="error"` counts against the SLO).
+- **Alert 2:** oldest queued job age stays above 60 seconds for 1 minute (`max(queue_oldest_job_age_seconds) > 60` for `1m`).
 - Route notifications to the team Discord/email channel, verify at least one real firing during Load test 1, and export the rules here.
 
 ## Secret-leak check before marking
