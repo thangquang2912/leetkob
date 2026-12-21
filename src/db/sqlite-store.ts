@@ -536,6 +536,15 @@ export class SqliteStore implements ReviewQueueStore {
            ) VALUES (?, ?, 'queued', NULL, 0, NULL, ?, NULL, NULL)`
         )
         .run(jobId, submissionId, now);
+
+      if (input.traceparent !== undefined && input.traceparent.trim() !== '') {
+        this.db
+          .prepare(
+            `INSERT INTO job_trace_contexts (job_id, traceparent)
+             VALUES (?, ?)`
+          )
+          .run(jobId, input.traceparent.trim());
+      }
     });
 
     return {
@@ -918,6 +927,59 @@ export class SqliteStore implements ReviewQueueStore {
       return 0;
     }
     return reqNum(row['total'], 'total');
+  }
+
+  getJobTraceparent(jobId: string): string | undefined {
+    const row = this.db
+      .prepare(`SELECT traceparent FROM job_trace_contexts WHERE job_id = ?`)
+      .get(jobId.toLowerCase());
+    if (!row) {
+      return undefined;
+    }
+    return reqStr(row['traceparent'], 'traceparent');
+  }
+
+  getQueueMetrics(nowMs: number = Date.now()): {
+    readonly depth: number;
+    readonly oldestAgeSeconds: number;
+  } {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS depth, MIN(created_at) AS oldest_created_at
+         FROM judge_jobs
+         WHERE status = 'queued'`
+      )
+      .get();
+    if (!row) {
+      return { depth: 0, oldestAgeSeconds: 0 };
+    }
+    const depth = reqNum(row['depth'], 'depth');
+    const oldestRaw = row['oldest_created_at'];
+    if (depth === 0 || typeof oldestRaw !== 'string' || oldestRaw === '') {
+      return { depth, oldestAgeSeconds: 0 };
+    }
+    const oldestMs = Date.parse(oldestRaw);
+    if (!Number.isFinite(oldestMs)) {
+      return { depth, oldestAgeSeconds: 0 };
+    }
+    return {
+      depth,
+      oldestAgeSeconds: Math.max(0, (nowMs - oldestMs) / 1000)
+    };
+  }
+
+  getLabModelCosts(): readonly { readonly labId: string; readonly totalCostUsd: number }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT lab_id, COALESCE(SUM(estimated_cost_usd), 0.0) AS total
+         FROM llm_call_logs
+         GROUP BY lab_id`
+      )
+      .all();
+    return rows.map((row) => ({
+      labId: reqStr(row['lab_id'], 'lab_id'),
+      totalCostUsd: reqNum(row['total'], 'total')
+    }));
   }
 
   listConstraintVerdictsBySubmission(submissionId: string): readonly StoredConstraintVerdict[] {

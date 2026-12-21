@@ -2,7 +2,9 @@
 // the worker read the same settings. The API key is read here, on the host, and handed to the
 // client only: it is never passed to the C++ sandbox.
 
+import type { Logger } from 'pino';
 import type { ConstraintCheckerFn } from '../contracts.js';
+import type { AppMetrics } from '../observability/metrics.js';
 import { createGeminiClient, pricingForModel } from './gemini-client.js';
 import type { ModelClient } from './guarded-call.js';
 import { createConstraintChecker, DEFAULT_MODEL_TIMEOUT_MS } from './pipeline.js';
@@ -54,9 +56,19 @@ export function modelTimeoutMsFromEnv(env: Env = process.env): number {
   return numberOr(env, 'MODEL_TIMEOUT_MS', DEFAULT_MODEL_TIMEOUT_MS);
 }
 
-export async function createCheckerFromEnv(env: Env = process.env): Promise<ConstraintCheckerFn> {
+export interface CheckerObservabilityOptions {
+  readonly logger?: Logger;
+  readonly metrics?: AppMetrics;
+}
+
+export async function createCheckerFromEnv(
+  env: Env = process.env,
+  obs: CheckerObservabilityOptions = {}
+): Promise<ConstraintCheckerFn> {
   return createConstraintChecker({
     client: createModelClientFromEnv(env),
-    timeoutMs: modelTimeoutMsFromEnv(env)
+    timeoutMs: modelTimeoutMsFromEnv(env),
+    ...(obs.logger !== undefined ? { logger: obs.logger } : {}),
+    ...(obs.metrics !== undefined ? { metrics: obs.metrics } : {})
   });
 }

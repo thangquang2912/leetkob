@@ -1,0 +1,67 @@
+// Grafana Alloy configuration for LeeTKOB (no secrets committed).
+// Place real credentials in /etc/alloy/alloy.env on the VM (mode 0600, owned by root:alloy).
+
+otelcol.receiver.otlp "leetkob" {
+  http {
+    endpoint = "127.0.0.1:4318"
+  }
+
+  output {
+    metrics = [otelcol.processor.batch.default.input]
+    traces  = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    metrics = [otelcol.exporter.otlphttp.grafana_cloud.input]
+    traces  = [otelcol.exporter.otlphttp.grafana_cloud.input]
+  }
+}
+
+otelcol.auth.basic "grafana_cloud_otlp" {
+  username = sys.env("GRAFANA_OTLP_INSTANCE_ID")
+  password = sys.env("GRAFANA_CLOUD_API_KEY")
+}
+
+otelcol.exporter.otlphttp "grafana_cloud" {
+  client {
+    endpoint = sys.env("GRAFANA_OTLP_ENDPOINT")
+    auth     = otelcol.auth.basic.grafana_cloud_otlp.handler
+  }
+}
+
+// Keep labels strictly low-cardinality: never promote submissionId to a Loki label.
+loki.relabel "leetkob_journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "^(leetkob-api|leetkob-worker)\\.service$"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "^(leetkob-api|leetkob-worker)\\.service$"
+    target_label  = "service_name"
+    replacement   = "$1"
+  }
+}
+
+loki.source.journal "leetkob_services" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.leetkob_journal.rules
+  forward_to    = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_LOKI_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_LOKI_USERNAME")
+      password = sys.env("GRAFANA_CLOUD_API_KEY")
+    }
+  }
+}

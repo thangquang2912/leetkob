@@ -192,4 +192,9 @@ CREATE TABLE IF NOT EXISTS appeal_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_appeal_events_appeal ON appeal_events(appeal_id, event_seq);
+
+CREATE TABLE IF NOT EXISTS job_trace_contexts (
+  job_id TEXT PRIMARY KEY REFERENCES judge_jobs(job_id) ON DELETE CASCADE,
+  traceparent TEXT NOT NULL
+);
 `;

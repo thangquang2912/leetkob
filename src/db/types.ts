@@ -159,6 +159,17 @@ export interface EnqueueSubmissionInput {
   readonly labId: string;
   readonly studentId: string;
   readonly sourceCode: string;
+  readonly traceparent?: string;
+}
+
+export interface QueueMetricsSnapshot {
+  readonly depth: number;
+  readonly oldestAgeSeconds: number;
+}
+
+export interface LabModelCostEntry {
+  readonly labId: string;
+  readonly totalCostUsd: number;
 }
 
 export interface EnqueueSubmissionOutput {
