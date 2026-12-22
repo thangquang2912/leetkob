@@ -197,4 +197,15 @@ CREATE TABLE IF NOT EXISTS job_trace_contexts (
   job_id TEXT PRIMARY KEY REFERENCES judge_jobs(job_id) ON DELETE CASCADE,
   traceparent TEXT NOT NULL
 );
+
+-- One row per Idempotency-Key a student sent for a lab. A retry with the same key gets the
+-- submission the first request made, so a client that retries never creates a second one.
+CREATE TABLE IF NOT EXISTS submission_requests (
+  lab_id TEXT NOT NULL,
+  student_id TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  submission_id TEXT NOT NULL UNIQUE REFERENCES submissions(submission_id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (lab_id, student_id, request_key)
+);
 `;

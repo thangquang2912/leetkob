@@ -168,7 +168,20 @@ Not done. No objective is measured and no alert exists yet.
 
 ## 6. Load test
 
-Not done. There is no `load/` folder or `load/RESULT.md` yet, so there is no command to run.
+The client is ready; the runs and `load/RESULT.md` are not done yet. From any machine with Docker,
+with the two passwords from the Load test section of `ACCESS.md`:
+
+```sh
+docker build -t leetkob-load load
+docker run --rm -e BASE_URL=https://leetkob.site \
+  -e TA_PASSWORD='<load-ta password>' -e STUDENT_PASSWORD='<load-student password>' leetkob-load
+```
+
+It creates a new lab, sends 80 submissions from 80 accounts at once and reports the numbers the
+rubric asks for. [load/README.md](load/README.md) explains every variable and step. Retries cannot
+create duplicates because each submission carries an `Idempotency-Key`, and the cost comes from
+`GET /labs/{labId}/stats`; both are in [docs/contract/lab-stats.md](docs/contract/lab-stats.md).
+The accounts are made on the VM with `sudo bash /opt/leetkob/app/deploy/load-accounts.sh`.
 
 ## 7. Incident post-mortem
 

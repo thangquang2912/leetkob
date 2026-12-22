@@ -49,9 +49,11 @@ import type {
   CreateLabInput,
   CreateUserInput,
   EnqueueSubmissionInput,
+  EnqueueOnceOutput,
   EnqueueSubmissionOutput,
   JudgeJobRecord,
   LabDetailRecord,
+  LabStatsRecord,
   LabSummaryRecord,
   OpenAppealInput,
   PublishLabOutcome,
@@ -508,51 +510,107 @@ export class SqliteStore implements ReviewQueueStore {
   }
 
   createSubmissionAndEnqueueJob(input: EnqueueSubmissionInput): EnqueueSubmissionOutput {
+    return this.runInTransaction(() => this.insertSubmissionAndJob(input));
+  }
+
+  /**
+   * Like createSubmissionAndEnqueueJob, except that a request key already used by this student for
+   * this lab returns the submission that key made, and makes nothing new. The check and the insert
+   * run in one transaction, so two requests with one key cannot both create a submission.
+   */
+  enqueueSubmissionOnce(input: EnqueueSubmissionInput): EnqueueOnceOutput {
+    const requestKey = input.requestKey;
+    if (requestKey === undefined) {
+      return { submission: this.createSubmissionAndEnqueueJob(input), replayed: false };
+    }
+    return this.runInTransaction(() => {
+      const existing = this.findSubmissionByRequestKey(input.labId, input.studentId, requestKey);
+      if (existing) {
+        return { submission: existing, replayed: true };
+      }
+      const created = this.insertSubmissionAndJob(input);
+      this.db
+        .prepare(
+          `INSERT INTO submission_requests (lab_id, student_id, request_key, submission_id, created_at)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .run(
+          input.labId.toLowerCase(),
+          input.studentId.toLowerCase(),
+          requestKey,
+          created.submissionId,
+          created.submittedAt
+        );
+      return { submission: created, replayed: false };
+    });
+  }
+
+  /** The submission a student's request key made for a lab, as the first request returned it. */
+  findSubmissionByRequestKey(
+    labId: string,
+    studentId: string,
+    requestKey: string
+  ): EnqueueSubmissionOutput | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT s.submission_id, j.job_id, s.submitted_at
+         FROM submission_requests r
+         JOIN submissions s ON s.submission_id = r.submission_id
+         JOIN judge_jobs j ON j.submission_id = s.submission_id
+         WHERE r.lab_id = ? AND r.student_id = ? AND r.request_key = ?`
+      )
+      .get(labId.toLowerCase(), studentId.toLowerCase(), requestKey);
+    if (!row) {
+      return undefined;
+    }
+    return {
+      submissionId: reqStr(row['submission_id'], 'submission_id'),
+      jobId: reqStr(row['job_id'], 'job_id'),
+      status: 'queued',
+      submittedAt: reqStr(row['submitted_at'], 'submitted_at')
+    };
+  }
+
+  /** Call only inside a transaction: the submission, its job and its trace go in together. */
+  private insertSubmissionAndJob(input: EnqueueSubmissionInput): EnqueueSubmissionOutput {
     const submissionId = (input.submissionId ?? randomUUID()).toLowerCase();
     const jobId = (input.jobId ?? randomUUID()).toLowerCase();
     const now = new Date().toISOString();
 
-    this.runInTransaction(() => {
+    this.db
+      .prepare(
+        `INSERT INTO submissions (
+           submission_id, lab_id, student_id, source_code, status,
+           judge_verdict, compile_output, submitted_at, judged_at
+         ) VALUES (?, ?, ?, ?, 'queued', NULL, NULL, ?, NULL)`
+      )
+      .run(
+        submissionId,
+        input.labId.toLowerCase(),
+        input.studentId.toLowerCase(),
+        input.sourceCode,
+        now
+      );
+
+    this.db
+      .prepare(
+        `INSERT INTO judge_jobs (
+           job_id, submission_id, status, worker_id, attempts,
+           error_message, created_at, started_at, finished_at
+         ) VALUES (?, ?, 'queued', NULL, 0, NULL, ?, NULL, NULL)`
+      )
+      .run(jobId, submissionId, now);
+
+    if (input.traceparent !== undefined && input.traceparent.trim() !== '') {
       this.db
         .prepare(
-          `INSERT INTO submissions (
-             submission_id, lab_id, student_id, source_code, status,
-             judge_verdict, compile_output, submitted_at, judged_at
-           ) VALUES (?, ?, ?, ?, 'queued', NULL, NULL, ?, NULL)`
+          `INSERT INTO job_trace_contexts (job_id, traceparent)
+           VALUES (?, ?)`
         )
-        .run(
-          submissionId,
-          input.labId.toLowerCase(),
-          input.studentId.toLowerCase(),
-          input.sourceCode,
-          now
-        );
+        .run(jobId, input.traceparent.trim());
+    }
 
-      this.db
-        .prepare(
-          `INSERT INTO judge_jobs (
-             job_id, submission_id, status, worker_id, attempts,
-             error_message, created_at, started_at, finished_at
-           ) VALUES (?, ?, 'queued', NULL, 0, NULL, ?, NULL, NULL)`
-        )
-        .run(jobId, submissionId, now);
-
-      if (input.traceparent !== undefined && input.traceparent.trim() !== '') {
-        this.db
-          .prepare(
-            `INSERT INTO job_trace_contexts (job_id, traceparent)
-             VALUES (?, ?)`
-          )
-          .run(jobId, input.traceparent.trim());
-      }
-    });
-
-    return {
-      submissionId,
-      jobId,
-      status: 'queued',
-      submittedAt: now
-    };
+    return { submissionId, jobId, status: 'queued', submittedAt: now };
   }
 
   getSubmissionById(submissionId: string): SubmissionRecord | undefined {
@@ -927,6 +985,72 @@ export class SqliteStore implements ReviewQueueStore {
       return 0;
     }
     return reqNum(row['total'], 'total');
+  }
+
+  getLabStats(labId: string): LabStatsRecord {
+    const id = labId.toLowerCase();
+    const count = (sql: string): number => {
+      const row = this.db.prepare(sql).get(id);
+      return row ? reqNum(row['n'], 'n') : 0;
+    };
+    const byKey = (sql: string): ReadonlyMap<string, number> =>
+      new Map(
+        this.db
+          .prepare(sql)
+          .all(id)
+          .map((row) => [reqStr(row['k'], 'k'), reqNum(row['n'], 'n')] as const)
+      );
+
+    const status = byKey(
+      `SELECT status AS k, COUNT(*) AS n FROM submissions WHERE lab_id = ? GROUP BY status`
+    );
+    const verdict = byKey(
+      `SELECT v.verdict AS k, COUNT(*) AS n
+       FROM constraint_verdicts v JOIN submissions s ON s.submission_id = v.submission_id
+       WHERE s.lab_id = ? GROUP BY v.verdict`
+    );
+    const model = this.db
+      .prepare(
+        `SELECT COUNT(*) AS calls,
+                COALESCE(SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END), 0) AS failed,
+                COUNT(DISTINCT submission_id) AS submissions,
+                COALESCE(SUM(estimated_cost_usd), 0.0) AS cost
+         FROM llm_call_logs WHERE lab_id = ?`
+      )
+      .get(id);
+    const of = (map: ReadonlyMap<string, number>, key: string): number => map.get(key) ?? 0;
+
+    return {
+      submissions: {
+        total: [...status.values()].reduce((a, b) => a + b, 0),
+        queued: of(status, 'queued'),
+        judging: of(status, 'judging'),
+        judged: of(status, 'judged'),
+        error: of(status, 'error')
+      },
+      students: {
+        withSubmissions: count(
+          `SELECT COUNT(DISTINCT student_id) AS n FROM submissions WHERE lab_id = ?`
+        ),
+        withMoreThanOne: count(
+          `SELECT COUNT(*) AS n FROM (
+             SELECT student_id FROM submissions WHERE lab_id = ?
+             GROUP BY student_id HAVING COUNT(*) > 1
+           )`
+        )
+      },
+      verdicts: {
+        pass: of(verdict, 'pass'),
+        violation: of(verdict, 'violation'),
+        unsure: of(verdict, 'unsure')
+      },
+      model: {
+        calls: model ? reqNum(model['calls'], 'calls') : 0,
+        failedCalls: model ? reqNum(model['failed'], 'failed') : 0,
+        submissions: model ? reqNum(model['submissions'], 'submissions') : 0,
+        costUsd: model ? reqNum(model['cost'], 'cost') : 0
+      }
+    };
   }
 
   getJobTraceparent(jobId: string): string | undefined {

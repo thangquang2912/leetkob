@@ -1,5 +1,10 @@
 import type { LabConstraintSpec } from '../contracts.js';
-import type { LabDetailRecord, LabSummaryRecord, SqliteStore } from '../db/sqlite-store.js';
+import type {
+  LabDetailRecord,
+  LabStatsRecord,
+  LabSummaryRecord,
+  SqliteStore
+} from '../db/sqlite-store.js';
 import type { Principal } from '../types.js';
 import { STUDENT_REVIEW_NOTICE } from '../utils/student-mapper.js';
 import { parseCreateLabPayload, UUID_REGEX } from '../utils/validation.js';
@@ -105,4 +110,37 @@ export function getLabForPrincipal(
   }
 
   return { ok: true, data: lab };
+}
+
+export interface LabStatsDto extends LabStatsRecord {
+  readonly labId: string;
+  readonly generatedAt: string;
+}
+
+/** Counts for a load test, for a TA of the lab's class (docs/contract/lab-stats.md). */
+export function getLabStatsForTa(
+  store: SqliteStore,
+  principal: Principal,
+  rawLabId: string
+): ServiceResult<LabStatsDto> {
+  if (!UUID_REGEX.test(rawLabId)) {
+    return {
+      ok: false,
+      slug: 'invalid-lab-id',
+      detail: "Path parameter 'labId' must be a valid UUID."
+    };
+  }
+  const labId = rawLabId.toLowerCase();
+  const lab = store.getLabDetail(labId);
+  if (!lab || !principal.classIds.includes(lab.classId)) {
+    return {
+      ok: false,
+      slug: 'lab-not-found',
+      detail: `No accessible lab found for ID '${labId}'.`
+    };
+  }
+  return {
+    ok: true,
+    data: { labId, generatedAt: new Date().toISOString(), ...store.getLabStats(labId) }
+  };
 }

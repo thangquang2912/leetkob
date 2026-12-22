@@ -160,6 +160,8 @@ export interface EnqueueSubmissionInput {
   readonly studentId: string;
   readonly sourceCode: string;
   readonly traceparent?: string;
+  /** The client's Idempotency-Key. A second request with the same key makes nothing new. */
+  readonly requestKey?: string;
 }
 
 export interface QueueMetricsSnapshot {
@@ -177,6 +179,38 @@ export interface EnqueueSubmissionOutput {
   readonly jobId: string;
   readonly status: 'queued';
   readonly submittedAt: string;
+}
+
+/** What one submit request did: made a submission, or found the one its key already made. */
+export interface EnqueueOnceOutput {
+  readonly submission: EnqueueSubmissionOutput;
+  readonly replayed: boolean;
+}
+
+/** Counts for one lab, for a TA to check a load test (docs/contract/lab-stats.md). */
+export interface LabStatsRecord {
+  readonly submissions: {
+    readonly total: number;
+    readonly queued: number;
+    readonly judging: number;
+    readonly judged: number;
+    readonly error: number;
+  };
+  readonly students: {
+    readonly withSubmissions: number;
+    readonly withMoreThanOne: number;
+  };
+  readonly verdicts: {
+    readonly pass: number;
+    readonly violation: number;
+    readonly unsure: number;
+  };
+  readonly model: {
+    readonly calls: number;
+    readonly failedCalls: number;
+    readonly submissions: number;
+    readonly costUsd: number;
+  };
 }
 
 export interface SaveJudgeOnlyInput {
