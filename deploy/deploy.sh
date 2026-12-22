@@ -43,6 +43,13 @@ main() {
   fi
 
   git fetch --tags --force origin
+  # A branch of this checkout is never updated by fetch, so it is whatever it was when someone last
+  # pulled by hand. On 22 Dec 2026 `main` was 30 commits behind and put a PA#4 build live.
+  if git show-ref --verify --quiet "refs/heads/${ref}"; then
+    echo "'${ref}' is a branch of the VM's own checkout, which fetch never updates." >&2
+    echo "Use origin/${ref}, a tag or a commit." >&2
+    exit 1
+  fi
   local target
   if ! target=$(git rev-parse --verify --quiet "${ref}^{commit}"); then
     echo "Unknown ref '${ref}'. Push it first, or use a tag, origin/<branch> or a commit." >&2
@@ -50,6 +57,13 @@ main() {
   fi
   local previous
   previous=$(git rev-parse HEAD)
+  # Going back is only done on purpose: leetkob-rollback, or a drill, sets LEETKOB_ALLOW_OLDER=1.
+  if [[ "$target" != "$previous" && "${LEETKOB_ALLOW_OLDER:-0}" != 1 ]] &&
+    git merge-base --is-ancestor "$target" "$previous"; then
+    echo "${ref} (${target:0:7}) is older than the running release (${previous:0:7})." >&2
+    echo "To go back on purpose: sudo leetkob-rollback, or sudo LEETKOB_ALLOW_OLDER=1 leetkob-deploy ${ref}" >&2
+    exit 1
+  fi
   echo "Deploying ${ref} (${target}); currently running ${previous}."
 
   # Consistent snapshot of the live WAL database; old code keeps working on it (migrations are
