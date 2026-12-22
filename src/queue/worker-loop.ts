@@ -270,28 +270,72 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-export function startWorkerLoop(
-  deps: WorkerDependencies & { readonly pollIntervalMs?: number }
-): WorkerLoopHandle {
+export interface WorkerLoopOptions {
+  readonly pollIntervalMs?: number;
+  /** How many jobs this process works on at once. Each has its own loop and worker ID. */
+  readonly concurrency?: number;
+}
+
+/**
+ * Starts `concurrency` loops that claim and process jobs. Jobs a crashed process left `running` go
+ * back to the queue once, before any loop starts: requeueing again later would take back a job a
+ * loop of this process is running, and the submission would be judged twice.
+ */
+export function startWorkerLoop(deps: WorkerDependencies & WorkerLoopOptions): WorkerLoopHandle {
   const pollIntervalMs = deps.pollIntervalMs ?? 250;
+  const concurrency = Math.max(1, Math.floor(deps.concurrency ?? 1));
+  const baseWorkerId = deps.workerId ?? `worker-${String(process.pid)}`;
   deps.store.requeueRunningJobs();
 
   const state = { stopping: false };
   const isStopping = (): boolean => state.stopping;
 
-  const loopPromise = (async () => {
+  const runLoop = async (workerId: string): Promise<void> => {
     while (!isStopping()) {
-      const processed = await processNextJob(deps);
+      const processed = await processNextJob({ ...deps, workerId });
       if (!processed && !isStopping()) {
         await sleep(pollIntervalMs);
       }
     }
-  })();
+  };
+  const loops = Array.from({ length: concurrency }, (_, i) =>
+    runLoop(concurrency === 1 ? baseWorkerId : `${baseWorkerId}-${String(i + 1)}`)
+  );
 
   return {
     async stop(): Promise<void> {
       state.stopping = true;
-      await loopPromise;
+      await Promise.all(loops);
+    }
+  };
+}
+
+/**
+ * Lets at most `limit` calls of `fn` run at once; the rest wait their turn in order. The worker uses
+ * it to keep sandboxes to the CPUs the VM has, while other jobs wait for the model.
+ */
+export function limitConcurrency<A extends unknown[], R>(
+  fn: (...args: A) => Promise<R>,
+  limit: number
+): (...args: A) => Promise<R> {
+  const max = Math.max(1, Math.floor(limit));
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async (...args: A): Promise<R> => {
+    if (running >= max) {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    } else {
+      running++;
+    }
+    try {
+      return await fn(...args);
+    } finally {
+      const next = waiting.shift();
+      if (next) {
+        next();
+      } else {
+        running--;
+      }
     }
   };
 }
