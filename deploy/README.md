@@ -99,7 +99,10 @@ them. Each deploy of a ref that contains them refreshes the installed copies.
 
 `leetkob-deploy <ref>`:
 
-1. fetches tags and branches, and refuses to run if `/opt/leetkob/app` has tracked changes;
+1. fetches tags and branches, and refuses to run if `/opt/leetkob/app` has tracked changes, if the
+   ref is a branch of the VM's own checkout (fetch never updates those: write `origin/main`, not
+   `main`), or if the ref is older than the running release, unless `LEETKOB_ALLOW_OLDER=1` says
+   that going back is meant;
 2. backs up the live database with `VACUUM INTO` to `/var/lib/leetkob/backups/`;
 3. checks out the ref (detached HEAD);
 4. runs that ref's `deploy/release.sh`: stops the services, `npm ci`, the four quality gates,
@@ -147,7 +150,7 @@ sudo leetkob-rollback          # redeploy the previous release
 
 `leetkob-rollback` takes the newest commit in `releases.log` that differs from the running one and
 deploys it through `leetkob-deploy`, so it gets the same backup, gates and `/version` update. To
-return to any other release, run `leetkob-deploy <tag-or-commit>`. Database migrations are additive only
+return to any other older release, run `sudo LEETKOB_ALLOW_OLDER=1 leetkob-deploy <tag-or-commit>`. Database migrations are additive only
 (new tables or columns), so older code runs on the current database. If a release damaged data,
 stop both services and copy the matching file from `/var/lib/leetkob/backups/` over
 `/var/lib/leetkob/leetkob.db` (and remove its `-wal` and `-shm` files) before starting them again.

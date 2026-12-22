@@ -4,8 +4,14 @@ import { SqliteStore } from './db/sqlite-store.js';
 import { createServiceLogger } from './observability/logger.js';
 import { createAppMetrics } from './observability/metrics.js';
 import { initTelemetry } from './observability/telemetry.js';
-import { startWorkerLoop } from './queue/worker-loop.js';
+import { limitConcurrency, startWorkerLoop } from './queue/worker-loop.js';
 import { judgeCpp } from './sandbox/runner.js';
+
+function positiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  const parsed = raw !== undefined && raw !== '' ? Number(raw) : NaN;
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback;
+}
 
 async function startWorker(): Promise<void> {
   loadDotEnvIfPresent();
@@ -22,6 +28,10 @@ async function startWorker(): Promise<void> {
   const rawPoll = process.env['WORKER_POLL_MS'];
   const parsedPoll = rawPoll && rawPoll.trim() !== '' ? Number(rawPoll) : NaN;
   const pollIntervalMs = Number.isFinite(parsedPoll) && parsedPoll > 0 ? parsedPoll : 250;
+  // Jobs at once, and sandboxes at once: each sandbox gets one CPU, while a job waiting for the
+  // model uses almost none, so the second limit is the number of CPUs.
+  const concurrency = positiveIntEnv('WORKER_CONCURRENCY', 1);
+  const sandboxConcurrency = Math.min(concurrency, positiveIntEnv('SANDBOX_CONCURRENCY', 1));
 
   const checkConstraints = await createCheckerFromEnv(process.env, {
     logger,
@@ -30,15 +40,25 @@ async function startWorker(): Promise<void> {
   const store = new SqliteStore(dbPath);
   const handle = startWorkerLoop({
     store,
-    judgeCpp,
+    judgeCpp: limitConcurrency(judgeCpp, sandboxConcurrency),
     checkConstraints,
     labCostCapUsd,
     modelOff,
     pollIntervalMs,
+    concurrency,
     logger,
     metrics: appMetrics
   });
-  logger.info({ pollIntervalMs, modelOff, otelEnabled: telemetry.enabled }, 'worker started');
+  logger.info(
+    {
+      pollIntervalMs,
+      concurrency,
+      sandboxConcurrency,
+      modelOff,
+      otelEnabled: telemetry.enabled
+    },
+    'worker started'
+  );
 
   const shutdown = (): void => {
     void handle
