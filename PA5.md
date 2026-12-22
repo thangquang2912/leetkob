@@ -12,8 +12,8 @@ done yet and say so.
 | 3. FAQ entries we rely on | 2                | Deployed; all six steps run on the live site        |
 | 4. Observability tools    | 3                | Not done                                            |
 | 5. SLO and alert          | 3                | Not done                                            |
-| 6. Load test              | 4                | Not done                                            |
-| 7. Post-mortem            | 5                | Not done                                            |
+| 6. Load test              | 4                | Two runs on the live site, `load/RESULT.md`         |
+| 7. Post-mortem            | 5                | A real incident on 22 December, fix checked on VM   |
 | 8. Walkthrough recording  | fallback         | Script ready; recorded after the `pa5` tag          |
 
 ## 1. Public URL and version endpoint
@@ -168,8 +168,7 @@ Not done. No objective is measured and no alert exists yet.
 
 ## 6. Load test
 
-The client is ready; the runs and `load/RESULT.md` are not done yet. From any machine with Docker,
-with the two passwords from the Load test section of `ACCESS.md`:
+From any machine with Docker, with the two passwords from the Load test section of `ACCESS.md`:
 
 ```sh
 docker build -t leetkob-load load
@@ -183,9 +182,25 @@ create duplicates because each submission carries an `Idempotency-Key`, and the 
 `GET /labs/{labId}/stats`; both are in [docs/contract/lab-stats.md](docs/contract/lab-stats.md).
 The accounts are made on the VM with `sudo bash /opt/leetkob/app/deploy/load-accounts.sh`.
 
+**Results: [load/RESULT.md](load/RESULT.md).** We ran the test twice on 22 December (UTC).
+
+- **Both runs.** 80 of 80 submissions were accepted and judged, with no duplicates.
+- **Run 1.** The single judge worker saturated first: it waited on the model while the VM stayed
+  78% idle. p95 from submit to result was 458 s, and both alerts fired.
+- **The change.** Commit `f79a5f7` ([PR #23](https://github.com/thangquang2912/leetkob/pull/23))
+  runs 6 jobs at once with at most 2 sandboxes.
+- **Run 2.** p95 fell to 173 s and the queue drained in 234 s instead of 468 s. Gemini's rate limit
+  and latency became the next limit: 10 failed model calls produced 10 `unsure` verdicts.
+- **What it cost.** One 80-submission lab cost $0.036 to $0.041 on `gemini-3.1-flash-lite`.
+
 ## 7. Incident post-mortem
 
-Not done. It will be in `docs/postmortem/`.
+[A PA#4 build served leetkob.site for nearly 9 minutes](docs/postmortem/2026-12-22-wrong-release-deployed.md),
+a real incident on 22 December 2026: `sudo leetkob-deploy main` deployed the VM's own `main` branch,
+30 commits behind GitHub. The fix, commit `185f92b` in
+[PR #23](https://github.com/thangquang2912/leetkob/pull/23), makes the deploy script refuse a
+VM-local branch and an older release; it was checked on the VM on 23 December. A new alert on missing metrics (follow-up 3) catches a build without telemetry within about 8 minutes; it fired in a drill the same night. Evidence is in
+[docs/evidence/2026-12-22-wrong-release.md](docs/evidence/2026-12-22-wrong-release.md).
 
 ## 8. Walkthrough recording
 
