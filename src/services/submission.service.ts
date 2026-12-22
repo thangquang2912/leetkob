@@ -1,5 +1,5 @@
 import type {
-  EnqueueSubmissionOutput,
+  EnqueueOnceOutput,
   LabDetailRecord,
   SqliteStore,
   StoredConstraintVerdict,
@@ -11,6 +11,24 @@ import { asRecord, readNonEmptyString, UUID_REGEX } from '../utils/validation.js
 import type { ServiceResult } from './types.js';
 
 export const MAX_SUBMISSION_BYTES = 65_536; // FAQ-05: 64 KB source limit
+
+/** Visible ASCII, no spaces, 1 to 128 characters: a UUID or `<run>-<student>` fits. */
+const REQUEST_KEY_REGEX = /^[\x21-\x7e]{1,128}$/;
+
+/**
+ * Reads the Idempotency-Key header. Absent means no key; anything else must be one valid value.
+ */
+export function parseRequestKey(
+  raw: string | readonly string[] | undefined
+): { readonly ok: true; readonly key: string | undefined } | { readonly ok: false } {
+  if (raw === undefined) {
+    return { ok: true, key: undefined };
+  }
+  if (typeof raw !== 'string' || !REQUEST_KEY_REGEX.test(raw)) {
+    return { ok: false };
+  }
+  return { ok: true, key: raw };
+}
 
 export interface TaSubmissionDto extends SubmissionRecord {
   readonly studentUsername: string;
@@ -35,8 +53,9 @@ export function submitLabSolution(
   principal: Principal,
   rawLabId: string,
   rawBody: unknown,
-  traceparent?: string
-): ServiceResult<EnqueueSubmissionOutput> {
+  traceparent?: string,
+  rawRequestKey?: string | readonly string[]
+): ServiceResult<EnqueueOnceOutput> {
   if (!UUID_REGEX.test(rawLabId)) {
     return {
       ok: false,
@@ -52,6 +71,22 @@ export function submitLabSolution(
       slug: 'lab-not-found',
       detail: `No accessible lab found for ID '${normalizedLabId}'.`
     };
+  }
+
+  const requestKey = parseRequestKey(rawRequestKey);
+  if (!requestKey.ok) {
+    return {
+      ok: false,
+      slug: 'invalid-request',
+      detail: "Header 'Idempotency-Key' must be 1 to 128 visible ASCII characters, sent once."
+    };
+  }
+  // A retry gets what the first request made, even if the deadline or Publish came in between.
+  if (requestKey.key !== undefined) {
+    const earlier = store.findSubmissionByRequestKey(lab.labId, principal.userId, requestKey.key);
+    if (earlier) {
+      return { ok: true, data: { submission: earlier, replayed: true } };
+    }
   }
 
   const body = asRecord(rawBody);
@@ -85,11 +120,12 @@ export function submitLabSolution(
     };
   }
 
-  const created = store.createSubmissionAndEnqueueJob({
+  const created = store.enqueueSubmissionOnce({
     labId: lab.labId,
     studentId: principal.userId,
     sourceCode,
-    ...(traceparent !== undefined ? { traceparent } : {})
+    ...(traceparent !== undefined ? { traceparent } : {}),
+    ...(requestKey.key !== undefined ? { requestKey: requestKey.key } : {})
   });
 
   return { ok: true, data: created };

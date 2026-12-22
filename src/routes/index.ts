@@ -46,6 +46,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   app.get('/labs', labs.listLabs);
   app.post('/labs', labs.createLab);
   app.get('/labs/:labId', labs.getLab);
+  app.get('/labs/:labId/stats', labs.getStats);
 
   app.post('/labs/:labId/submissions', submissions.submitSolution);
   app.get('/labs/:labId/submissions', submissions.listByLab);

@@ -55,28 +55,34 @@ export function createSubmissionController(deps: SubmissionControllerDeps) {
         principal,
         request.params.labId,
         request.body,
-        traceparent
+        traceparent,
+        request.headers['idempotency-key']
       );
       if (!result.ok) {
         return sendProblem(reply, result.slug, result.detail, instance);
       }
 
-      setRequestSubmissionId(request, result.data.submissionId);
+      const { submission, replayed } = result.data;
+      setRequestSubmissionId(request, submission.submissionId);
       if (activeSpan) {
-        activeSpan.setAttribute('submission.id', result.data.submissionId);
+        activeSpan.setAttribute('submission.id', submission.submissionId);
+        activeSpan.setAttribute('leetkob.submission.replayed', replayed);
       }
       const traceId = activeTraceId();
       request.log.info(
         {
-          submissionId: result.data.submissionId,
-          jobId: result.data.jobId,
+          submissionId: submission.submissionId,
+          jobId: submission.jobId,
           labId: request.params.labId.toLowerCase(),
           ...(traceId !== undefined ? { traceId } : {})
         },
-        'submission enqueued'
+        replayed ? 'submission request replayed' : 'submission enqueued'
       );
 
-      return reply.code(202).send(result.data);
+      if (replayed) {
+        reply.header('Idempotent-Replayed', 'true');
+      }
+      return reply.code(202).send(submission);
     },
 
     listByLab: (
