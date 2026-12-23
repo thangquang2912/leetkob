@@ -2,19 +2,16 @@
 
 LeeTKOB · CSC13114 · team 23120353, 23120394, 23120396
 
-**Draft, 20 December 2026.** Sections 1 to 3 describe the live deployment. Sections 4 to 8 are not
-done yet and say so.
-
-| Section                   | Rubric criterion | Status                                              |
-| ------------------------- | ---------------- | --------------------------------------------------- |
-| 1. Public URL and version | 1                | Live on `3a8fdc3`; the `pa5` tag does not exist yet |
-| 2. Deploy and roll back   | 1                | Done and rehearsed on the production VM             |
-| 3. FAQ entries we rely on | 2                | Deployed; all six steps run on the live site        |
-| 4. Observability tools    | 3                | Not done                                            |
-| 5. SLO and alert          | 3                | Not done                                            |
-| 6. Load test              | 4                | Two runs on the live site, `load/RESULT.md`         |
-| 7. Post-mortem            | 5                | A real incident on 22 December, fix checked on VM   |
-| 8. Walkthrough recording  | fallback         | Script ready; recorded after the `pa5` tag          |
+| Section                   | Rubric criterion | Status                                                              |
+| ------------------------- | ---------------- | ------------------------------------------------------------------- |
+| 1. Public URL and version | 1                | Live on `leetkob.site`; deployed from tag `pa5` for marking         |
+| 2. Deploy and roll back   | 1                | Done and rehearsed on the production VM                             |
+| 3. FAQ entries we rely on | 2                | Deployed; all six steps run on the live site                        |
+| 4. Observability tools    | 3                | Grafana Cloud dashboards, Loki logs, Tempo traces (Viewer checked)  |
+| 5. SLO and alert          | 3                | 95% within 60 s (1h); 3 rules exported, fired in load tests & drill |
+| 6. Load test              | 4                | Two runs on the live site, `load/RESULT.md`                         |
+| 7. Post-mortem            | 5                | A real incident on 22 December, fix checked on VM                   |
+| 8. Walkthrough recording  | fallback         | Unlisted YouTube playlist linked; video added after `pa5` deploy    |
 
 ## 1. Public URL and version endpoint
 
@@ -160,11 +157,63 @@ curl -i -X POST "https://leetkob.site/submissions/$SUBMISSION_ID/appeals" \
 
 ## 4. Observability tools
 
-Not done. The deployment has no searchable logs, dashboard or traces to link to yet.
+Telemetry is collected on the VM by Grafana Alloy ([observability/alloy/config.alloy](observability/alloy/config.alloy)) and sent to Grafana Cloud (Loki for JSON logs, Mimir/Prometheus for metrics, and Tempo for traces). Read-only `Viewer` credentials are in `ACCESS.md` (included in the submission zip and never committed).
+
+- **Grafana Cloud:** <https://zestyoat2000.grafana.net/>
+- **Overview dashboard:** <https://zestyoat2000.grafana.net/d/trdjttm/leetkob-overview?from=now-6h&to=now&timezone=browser> ([exported JSON](observability/dashboards/leetkob-overview.json); screenshots: [top panels](docs/evidence/pa5-grafana-overview-top.jpg), [bottom panels](docs/evidence/pa5-grafana-overview-bottom.jpg)). Shows HTTP request rate, HTTP 4xx/5xx errors, queue depth, oldest queued job age, sandbox judge time (p50/p95), end-to-end submit-to-judge latency (p50/p95), 1-hour SLO share (≤ 60 s), model calls by outcome (`ok`, `error`, `timeout`), model call latency (p50/p95), share of `unsure` verdicts, and model spend per lab against the $1.00 cap.
+- **Submission lookup dashboard:** <https://zestyoat2000.grafana.net/d/tr978g2/submission-lookup?from=now-6h&to=now&timezone=browser&var-submission_id=> ([exported JSON](observability/dashboards/submission-lookup.json)). Built so the read-only `Viewer` role (which does not have Explore enabled by default) can search logs and inspect full trace waterfalls inside the dashboard.
+
+### How to find logs and the trace for a submission
+
+1. On LeeTKOB, hover over a submission's short ID (for example `#a02297f2`) to copy its full 36-character UUID.
+2. Open the **Submission Lookup** dashboard, paste the full UUID into the `Submission ID` box at the top, and select a time range covering the submission.
+3. The **Submission Logs** panel lists every structured JSON log line (`level`, `time`, `service`, `submissionId`, `labId`, `traceId`, `msg`) from both `leetkob-api` and `leetkob-worker`.
+4. The **Submission Trace** panel lists the matching trace; clicking its `Trace ID` (`Open Trace in Dashboard`) sets the `Trace ID` variable and renders the **Trace Waterfall** panel directly below, showing the full span chain across the queue: `HTTP POST /labs/:labId/submissions` → `queue.wait` → `sandbox.judge` → `hard_rules` → `model.call` (with model, token, and cost attributes) → `db.save_verdict`.
+
+Sample queries used by the dashboard (also usable in Explore):
+
+```logql
+{service_name=~"leetkob-.*"} | json | submissionId="<full-submission-uuid>"
+```
+
+```traceql
+{ span.submission.id = "<full-submission-uuid>" }
+```
+
+**Verified with the `Viewer` account.** Logging in with the read-only account from `ACCESS.md` opened both the structured worker log and the 6-span trace waterfall across `leetkob-api` and `leetkob-worker` for submission `a02297f2-98af-40a3-9596-9ef0d3defafa` (`traceId` `12032bcfdf7d8a0c621a495e84101a72`, total duration `8.05 s`): [Viewer submission logs](docs/evidence/pa5-viewer-submission-logs.jpg), [Viewer trace waterfall](docs/evidence/pa5-viewer-trace-waterfall.png).
+
+Logs redact and exclude API keys, authorization headers, passwords, submitted source code, prompts, and student usernames (`src/observability/logger.ts`, `test/observability-redaction.test.ts`). Setup details are in [observability/README.md](observability/README.md).
 
 ## 5. Service level objective and alert
 
-Not done. No objective is measured and no alert exists yet.
+**SLO:** 95% of submissions reach a final judge result within 60 seconds, measured over a rolling 1-hour window. Failed jobs (`outcome="error"`) count in the denominator and do not count as meeting the 60-second target:
+
+```promql
+(sum(increase(submission_end_to_end_duration_seconds_bucket{le="60", outcome!="error"}[1h])) or vector(0))
+/
+clamp_min(sum(increase(submission_end_to_end_duration_seconds_count[1h])) or vector(0), 1)
+```
+
+### Alert rules and notification target
+
+All three rules live in folder `alert`, are exported in [observability/alerts/alert-rules.yaml](observability/alerts/alert-rules.yaml), and send notifications to the team email contact point **`leetkob-alerts`** (verified beforehand with a [test notification email](docs/evidence/pa5-alert-email-test.jpg) delivered on 22 December 2026 at 16:37:04 UTC / 23:37:04 UTC+7):
+
+| Rule                                         | Condition                                                                     | Pending | No data / Error         |
+| -------------------------------------------- | ----------------------------------------------------------------------------- | ------- | ----------------------- |
+| `SLO: Judge latency > 60s (>5% submissions)` | `$B >= 10 && $A < 0.95` (at least 10 submissions in 1h and < 95% within 60 s) | `1m`    | `OK` / `OK`             |
+| `Queue: Oldest job waiting > 60s`            | `max(queue_oldest_job_age_seconds) > 60`                                      | `1m`    | `OK` / `Error`          |
+| `Telemetry: no metrics from leetkob for 5m`  | `(sum(count_over_time(queue_depth[5m])) or vector(0)) < 1`                    | `1m`    | `Alerting` / `Alerting` |
+
+The third rule was added as follow-up 3 of the [wrong-release post-mortem](docs/postmortem/2026-12-22-wrong-release-deployed.md) so a stopped service, stopped Alloy agent, or telemetry-free build is detected within about 8 minutes.
+
+### Real alert firing evidence
+
+During the 80-submission load tests on 22–23 December 2026 (full timeline and matching worker log times in [load/RESULT.md](load/RESULT.md), section "The alerts"):
+
+- **`Queue: Oldest job waiting > 60s`:** in Run 1, entered `Pending` at 17:10:30 UTC (23 Dec 00:10:30 UTC+7), **`Firing` at 17:11:30 UTC (00:11:30 UTC+7)** as the oldest job reached 130 s, and **`Resolved` at 17:17:30 UTC (00:17:30 UTC+7)**. In Run 2, entered `Pending` at 18:02:30 UTC (01:02:30 UTC+7), **`Firing` at 18:03:30 UTC (01:03:30 UTC+7)**, and **`Resolved` at 18:04:30 UTC (01:04:30 UTC+7)** ([resolved email](load/img/run2-email-queue-resolved.png)).
+- **`SLO: Judge latency > 60s (>5% submissions)`:** in Run 1, entered `Pending` at 17:10:30 UTC (23 Dec 00:10:30 UTC+7) and **`Firing` at 17:11:30 UTC (00:11:30 UTC+7)** (61.6% within 60 s across 29 submissions); remained firing through Run 2 while both runs sat inside the 1-hour window.
+- **Screenshots:** [alert history for runs 1 and 2](load/img/alert-history-runs-1-2.png), [alert rules firing during run 1](load/img/run1-alert-rules-firing.png), [SLO firing email](load/img/run1-email-slo-firing.png).
+- **Telemetry alert drill:** stopping Alloy at 01:58:36 UTC+7 on 23 December fired `Telemetry: no metrics from leetkob for 5m` and sent an email at 02:06 UTC+7 ([rule](docs/postmortem/img/2026-12-23-telemetry-rule.png), [firing](docs/postmortem/img/2026-12-23-telemetry-rule-firing.png), [history](docs/postmortem/img/2026-12-23-telemetry-rule-history.png), [email](docs/postmortem/img/2026-12-23-telemetry-email-firing.png)).
 
 ## 6. Load test
 
@@ -204,6 +253,10 @@ VM-local branch and an older release; it was checked on the VM on 23 December. A
 
 ## 8. Walkthrough recording
 
-Not recorded yet. The rubric asks for a recording made after the `pa5` tag, so the link is added
-last. [The script](docs/walkthrough/README.md) (in Vietnamese) has every step, what to type and what
-to expect, with two sample programs.
+- **Unlisted YouTube playlist:** <https://youtube.com/playlist?list=PLU2SWPuG-xLY&si=P2GvCWp8SfKuczYY>
+
+The rubric asks for one continuous recording (at most 10 minutes) of all six steps made **after**
+the `pa5` tag is deployed on <https://leetkob.site>. Using a pre-created unlisted playlist keeps the
+link in `PA5.md` fixed inside the `pa5` commit while the recording is uploaded immediately after
+deploying `pa5`. [The script](docs/walkthrough/README.md) (in Vietnamese) has every step, what to
+type and what to expect, with two sample programs.
