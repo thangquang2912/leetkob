@@ -128,12 +128,18 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
     }
   };
 
+  // The open lab is polled but the list is not, so take its Published state from the open lab.
+  const sidebarLabs = lab
+    ? labs.map((l) => (l.labId === lab.labId ? { ...l, publishedAt: lab.publishedAt } : l))
+    : labs;
+
   return (
     <section className="workspace-layout">
       <LabSidebar
         title="Available Labs"
-        labs={labs}
+        labs={sidebarLabs}
         activeLabId={labId ?? ''}
+        unpublishedLabel="In Review"
         onRefresh={() => {
           void refreshSidebar();
         }}
