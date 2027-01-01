@@ -358,7 +358,7 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                                 key={cv.constraintId}
                                 className={pillClassForVerdict(cv.verdict)}
                               >
-                                {cv.constraintId}: {cv.verdict} (-{cv.deduction}) [{cv.decidedBy}]
+                                {`${cv.constraintId}: ${cv.verdict}${cv.verdict === 'pass' ? '' : ` (-${cv.deduction})`} [${cv.decidedBy}]`}
                               </span>
                             ))}
                           </div>
