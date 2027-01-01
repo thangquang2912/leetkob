@@ -1,0 +1,45 @@
+/* TA review screen: Publish checks, the split queue and the code viewer. Loaded after styles.css. */
+
+/* A long code line scrolls inside the viewer instead of widening the whole page. */
+.main-panel {
+  min-width: 0;
+}
+
+button.code-line:focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: -2px;
+}
+
+/* `<=` must read as two characters in code under review, not as one joined sign. */
+.code-viewer,
+.evidence-chip {
+  font-variant-ligatures: none;
+}
+
+.code-viewer-body {
+  position: relative;
+  max-height: 340px;
+}
+
+.code-line {
+  cursor: default;
+}
+
+button.code-line {
+  width: 100%;
+  min-width: max-content;
+  border-width: 0 0 0 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.code-line:hover {
+  background: var(--code-line-hover);
+}
+
+button.code-line.highlighted {
+  background: var(--code-hl-bg);
+}
