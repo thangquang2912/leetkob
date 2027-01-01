@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppealReviewCard, type AppealAction } from '../components/AppealReviewCard';
 import { LabSidebar } from '../components/LabSidebar';
+import { PublishGate } from '../components/PublishGate';
 import { pillClassForVerdict } from '../components/ReviewItemCard';
 import { ReviewQueuePanel } from '../components/ReviewQueuePanel';
 import { useAuth } from '../context/AuthContext';
@@ -20,6 +21,7 @@ import type {
   TaSubmissionDto
 } from '../types/api';
 import { formatDateTime, shortId } from '../utils/format';
+import { publishChecks } from '../utils/publishGate';
 
 interface TaLabDetailPageProps {
   readonly onAlert: (alert: AlertState | null) => void;
@@ -243,6 +245,17 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                 </button>
               </div>
             </div>
+
+            {lab.publishedAt ? null : (
+              <PublishGate
+                checks={publishChecks({
+                  deadline: lab.deadline,
+                  nowMs: Date.now(),
+                  submissions,
+                  pendingReviews: queueTotal
+                })}
+              />
+            )}
 
             <div className="tabs">
               <button
