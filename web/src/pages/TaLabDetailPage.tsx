@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppealReviewCard, type AppealAction } from '../components/AppealReviewCard';
 import { LabSidebar } from '../components/LabSidebar';
-import { pillClassForVerdict, ReviewItemCard } from '../components/ReviewItemCard';
+import { PublishGate } from '../components/PublishGate';
+import { pillClassForVerdict } from '../components/ReviewItemCard';
+import { ReviewQueuePanel } from '../components/ReviewQueuePanel';
 import { useAuth } from '../context/AuthContext';
 import { FAST_POLL_MS, IDLE_POLL_MS, usePolling } from '../hooks/usePolling';
 import { decideAppeal, listLabAppeals, reopenAppeal } from '../services/appealService';
@@ -19,6 +21,7 @@ import type {
   TaSubmissionDto
 } from '../types/api';
 import { formatDateTime, shortId } from '../utils/format';
+import { publishChecks } from '../utils/publishGate';
 
 interface TaLabDetailPageProps {
   readonly onAlert: (alert: AlertState | null) => void;
@@ -243,6 +246,17 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
               </div>
             </div>
 
+            {lab.publishedAt ? null : (
+              <PublishGate
+                checks={publishChecks({
+                  deadline: lab.deadline,
+                  nowMs: Date.now(),
+                  submissions,
+                  pendingReviews: queueTotal
+                })}
+              />
+            )}
+
             <div className="tabs">
               <button
                 type="button"
@@ -288,15 +302,12 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                     Refresh Queue
                   </button>
                 </div>
-                <div className="stack">
-                  {queueItems.length === 0 ? (
-                    <p className="muted">Queue is empty. All flagged items have been reviewed.</p>
-                  ) : (
-                    queueItems.map((item) => (
-                      <ReviewItemCard key={item.reviewId} item={item} onDecide={handleDecision} />
-                    ))
-                  )}
-                </div>
+                <ReviewQueuePanel
+                  key={lab.labId}
+                  items={queueItems}
+                  total={queueTotal}
+                  onDecide={handleDecision}
+                />
               </div>
             ) : null}
 
@@ -347,7 +358,7 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                                 key={cv.constraintId}
                                 className={pillClassForVerdict(cv.verdict)}
                               >
-                                {cv.constraintId}: {cv.verdict} (-{cv.deduction}) [{cv.decidedBy}]
+                                {`${cv.constraintId}: ${cv.verdict}${cv.verdict === 'pass' ? '' : ` (-${cv.deduction})`} [${cv.decidedBy}]`}
                               </span>
                             ))}
                           </div>
