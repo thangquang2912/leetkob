@@ -156,7 +156,7 @@ export function TaCreateLabPage({ onAlert }: TaCreateLabPageProps) {
           </div>
 
           <label className="field">
-            <span>Problem Statement (Markdown / Text)</span>
+            <span>Problem Statement</span>
             <textarea
               rows={5}
               value={statement}
@@ -168,7 +168,7 @@ export function TaCreateLabPage({ onAlert }: TaCreateLabPageProps) {
 
           <div className="grid-three">
             <label className="field">
-              <span>CPU Time Limit (ms, 1000–5000)</span>
+              <span>Time Limit (ms, 1000–5000)</span>
               <input
                 type="number"
                 min={1000}

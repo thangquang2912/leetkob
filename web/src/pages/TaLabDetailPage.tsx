@@ -22,6 +22,7 @@ import type {
 } from '../types/api';
 import { formatDateTime, shortId } from '../utils/format';
 import { publishChecks } from '../utils/publishGate';
+import { verdictSummary } from '../utils/verdictLabels';
 
 interface TaLabDetailPageProps {
   readonly onAlert: (alert: AlertState | null) => void;
@@ -212,8 +213,6 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                 <h2>{lab.title}</h2>
                 <div className="chip-row">
                   {lab.className ? <span className="meta-chip">{lab.className}</span> : null}
-                  <span className="meta-chip">CPU {lab.cpuTimeLimitMs}ms</span>
-                  <span className="meta-chip">RAM {lab.memoryLimitMb}MB</span>
                   {lab.deadline ? (
                     <span className="meta-chip">Due {formatDateTime(lab.deadline)}</span>
                   ) : null}
@@ -358,7 +357,7 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                                 key={cv.constraintId}
                                 className={pillClassForVerdict(cv.verdict)}
                               >
-                                {`${cv.constraintId}: ${cv.verdict}${cv.verdict === 'pass' ? '' : ` (-${cv.deduction})`} [${cv.decidedBy}]`}
+                                {verdictSummary(cv)}
                               </span>
                             ))}
                           </div>
@@ -401,6 +400,11 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                     <span className="pill pill-violation">-{c.deduction} pts</span>
                   </div>
                 ))}
+                <h3>Limits</h3>
+                <p>
+                  Each test may use {lab.cpuTimeLimitMs / 1000} s and {lab.memoryLimitMb} MB of
+                  memory.
+                </p>
                 <h3>Test Cases ({lab.tests.length})</h3>
                 {lab.tests.map((t) => (
                   <div key={t.testIndex} className="item-card stack-sm">

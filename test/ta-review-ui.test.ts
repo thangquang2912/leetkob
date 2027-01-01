@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { UnsureReason } from '../src/contracts.js';
 import { publishChecks, type PublishGateInput } from '../web/src/utils/publishGate.js';
 import { resolveSelection } from '../web/src/utils/reviewQueue.js';
+import { unsureReasonLabel, verdictSummary } from '../web/src/utils/verdictLabels.js';
 
 const NOW = Date.parse('2027-01-02T10:00:00.000Z');
 
@@ -67,5 +69,40 @@ describe('Selected review item', () => {
       reviewId: 'b',
       index: 1
     });
+  });
+});
+
+describe('Verdict labels shown to the TA', () => {
+  const verdict = { constraintId: 'C1', verdict: 'violation', deduction: 3 };
+
+  it('says who found a violation and what it costs', () => {
+    expect(verdictSummary({ ...verdict, decidedBy: 'hard_rule' })).toBe(
+      'C1: violation (-3) · code rule'
+    );
+  });
+
+  it('shows no deduction on a pass', () => {
+    expect(verdictSummary({ ...verdict, verdict: 'pass', decidedBy: 'model' })).toBe(
+      'C1: pass · AI'
+    );
+  });
+
+  it('names nobody when a guardrail stopped the AI', () => {
+    expect(verdictSummary({ ...verdict, verdict: 'unsure', decidedBy: 'limit' })).toBe(
+      'C1: unsure (-3)'
+    );
+  });
+
+  it('has a label for every unsure reason, and keeps an unknown one visible', () => {
+    const reasons: readonly UnsureReason[] = [
+      'model_unsure',
+      'schema_invalid',
+      'timeout',
+      'evidence_mismatch',
+      'cost_cap',
+      'model_off'
+    ];
+    for (const reason of reasons) expect(unsureReasonLabel(reason)).not.toBe(reason);
+    expect(unsureReasonLabel('new_reason')).toBe('new_reason');
   });
 });
