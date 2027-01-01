@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppealReviewCard, type AppealAction } from '../components/AppealReviewCard';
 import { LabSidebar } from '../components/LabSidebar';
-import { pillClassForVerdict, ReviewItemCard } from '../components/ReviewItemCard';
+import { pillClassForVerdict } from '../components/ReviewItemCard';
+import { ReviewQueuePanel } from '../components/ReviewQueuePanel';
 import { useAuth } from '../context/AuthContext';
 import { FAST_POLL_MS, IDLE_POLL_MS, usePolling } from '../hooks/usePolling';
 import { decideAppeal, listLabAppeals, reopenAppeal } from '../services/appealService';
@@ -288,15 +289,12 @@ export function TaLabDetailPage({ onAlert }: TaLabDetailPageProps) {
                     Refresh Queue
                   </button>
                 </div>
-                <div className="stack">
-                  {queueItems.length === 0 ? (
-                    <p className="muted">Queue is empty. All flagged items have been reviewed.</p>
-                  ) : (
-                    queueItems.map((item) => (
-                      <ReviewItemCard key={item.reviewId} item={item} onDecide={handleDecision} />
-                    ))
-                  )}
-                </div>
+                <ReviewQueuePanel
+                  key={lab.labId}
+                  items={queueItems}
+                  total={queueTotal}
+                  onDecide={handleDecision}
+                />
               </div>
             ) : null}
 

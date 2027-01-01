@@ -5,6 +5,104 @@
   min-width: 0;
 }
 
+.review-split {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  /* clip, not hidden: hidden would stop the decision bar from sticking to the window. */
+  overflow: clip;
+}
+
+/* The detail sets the height; a long queue scrolls beside it instead of stretching the page. */
+.review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  height: 0;
+  min-height: 100%;
+  overflow-y: auto;
+  background: var(--surface-subtle);
+  border-right: 1px solid var(--border);
+}
+
+.review-list-item {
+  display: block;
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.review-list-item:hover {
+  background: var(--surface-alt);
+}
+
+.review-list-item[aria-current='true'] {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.review-list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.review-list-title strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-list-item .muted,
+.review-list-more {
+  font-size: 0.8rem;
+}
+
+.review-list-more {
+  padding: 0.7rem 0.85rem;
+}
+
+.review-detail {
+  min-width: 0;
+}
+
+.review-detail-body {
+  padding: 1rem;
+}
+
+.review-constraint {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-decision {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.8rem 1rem;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.review-decision input {
+  flex: 1;
+  min-width: 8rem;
+}
+
+.review-list-item:focus-visible,
 button.code-line:focus-visible {
   outline: 2px solid #14b8a6;
   outline-offset: -2px;
@@ -42,4 +140,27 @@ button.code-line:hover {
 
 button.code-line.highlighted {
   background: var(--code-hl-bg);
+}
+
+@media (max-width: 860px) {
+  .review-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The tabs scroll sideways instead of making the whole page wider than the phone. */
+  .tabs {
+    overflow-x: auto;
+  }
+
+  .tab-btn {
+    white-space: nowrap;
+  }
+
+  .review-list {
+    height: auto;
+    min-height: 0;
+    max-height: 220px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
 }
