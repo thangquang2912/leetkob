@@ -5,6 +5,8 @@ interface LabSidebarProps {
   readonly title: string;
   readonly labs: readonly LabSummaryDto[];
   readonly activeLabId: string;
+  /** What an unpublished lab is called: a draft to its TA, but not to a student. */
+  readonly unpublishedLabel?: string;
   readonly showCreateButton?: boolean;
   readonly onCreateClick?: () => void;
   readonly onRefresh: () => void;
@@ -15,6 +17,7 @@ export function LabSidebar({
   title,
   labs,
   activeLabId,
+  unpublishedLabel = 'Draft',
   showCreateButton = false,
   onCreateClick,
   onRefresh,
@@ -88,7 +91,7 @@ export function LabSidebar({
                         lab.publishedAt ? 'pill-published' : 'pill-draft'
                       }`}
                     >
-                      {lab.publishedAt ? 'Published' : 'Draft'}
+                      {lab.publishedAt ? 'Published' : unpublishedLabel}
                     </span>
                   ) : null}
                   {lab.pendingReviewCount !== undefined && lab.pendingReviewCount > 0 ? (

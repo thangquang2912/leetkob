@@ -128,12 +128,18 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
     }
   };
 
+  // The open lab is polled but the list is not, so take its Published state from the open lab.
+  const sidebarLabs = lab
+    ? labs.map((l) => (l.labId === lab.labId ? { ...l, publishedAt: lab.publishedAt } : l))
+    : labs;
+
   return (
     <section className="workspace-layout">
       <LabSidebar
         title="Available Labs"
-        labs={labs}
+        labs={sidebarLabs}
         activeLabId={labId ?? ''}
+        unpublishedLabel="In Review"
         onRefresh={() => {
           void refreshSidebar();
         }}
@@ -155,8 +161,8 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                   <h2>{lab.title}</h2>
                   <div className="chip-row">
                     {lab.className ? <span className="meta-chip">{lab.className}</span> : null}
-                    <span className="meta-chip">CPU {lab.cpuTimeLimitMs}ms</span>
-                    <span className="meta-chip">RAM {lab.memoryLimitMb}MB</span>
+                    <span className="meta-chip">Time limit {lab.cpuTimeLimitMs / 1000} s</span>
+                    <span className="meta-chip">Memory limit {lab.memoryLimitMb} MB</span>
                     {lab.deadline ? (
                       <span className="meta-chip">Due {formatDateTime(lab.deadline)}</span>
                     ) : null}
@@ -288,8 +294,8 @@ export function StudentLabPage({ onAlert }: StudentLabPageProps) {
                       ) : sub.deductions === null ? (
                         <>
                           <div className="muted">
-                            Constraint review status: hidden until TA reviews and publishes marks
-                            (FAQ-08).
+                            Constraint results are hidden until the TA reviews them and publishes
+                            the marks.
                           </div>
                           {!lab.publishedAt &&
                           sub.judgeVerdict === 'AC' &&

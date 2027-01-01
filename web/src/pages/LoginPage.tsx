@@ -45,8 +45,8 @@ export function LoginPage({ onAlert }: LoginPageProps) {
           <span className="hero-eyebrow">AWAD · CSC13114</span>
           <h1>LeeTKOB</h1>
           <p className="hero-desc">
-            Automated C++17 lab grading paired with AST hard rules, scoped semantic checks, and
-            human-gated TA review before scores are published.
+            C++ labs graded for correct output and for following the lab&apos;s rules. A TA reviews
+            the results before any mark is published.
           </p>
         </div>
 
@@ -54,31 +54,29 @@ export function LoginPage({ onAlert }: LoginPageProps) {
           <div className="pipeline-step">
             <span className="pipeline-num">01</span>
             <div>
-              <strong>Isolated C++ Sandbox</strong>
-              <span>
-                Compiles and evaluates hidden tests inside strict CPU &amp; memory limits.
-              </span>
+              <strong>Run the tests</strong>
+              <span>Each program runs on hidden tests, within a time and memory limit.</span>
             </div>
           </div>
           <div className="pipeline-step">
             <span className="pipeline-num">02</span>
             <div>
-              <strong>Syntax Hard Rules</strong>
-              <span>Tree-sitter AST rules flag forbidden standard library calls reliably.</span>
+              <strong>Check banned functions</strong>
+              <span>Calls the lab does not allow, such as std::sort, are found in the code.</span>
             </div>
           </div>
           <div className="pipeline-step">
             <span className="pipeline-num">03</span>
             <div>
-              <strong>Scoped LLM Checker</strong>
-              <span>Reviews algorithmic constraints with stripped comments and identities.</span>
+              <strong>Check the approach with AI</strong>
+              <span>AI checks rules such as &ldquo;write your own merge sort&rdquo;.</span>
             </div>
           </div>
           <div className="pipeline-step">
             <span className="pipeline-num">04</span>
             <div>
-              <strong>Human TA Publish Gate</strong>
-              <span>Confirm line-level evidence before releasing grades to students.</span>
+              <strong>TA decides</strong>
+              <span>The TA checks the evidence, then publishes the marks.</span>
             </div>
           </div>
         </div>

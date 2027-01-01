@@ -45,7 +45,9 @@ export async function apiRequest<T>(
       typeof parsed?.['detail'] === 'string'
         ? parsed['detail']
         : `Request failed with status ${res.status}`;
-    throw new ApiError(res.status, `HTTP ${res.status} — ${title}: ${detail}`);
+    // The API cites the product owners' FAQ entry, e.g. "(FAQ-12)", which means nothing to users.
+    const message = detail.replace(/ \(FAQ-\d+\)/g, '');
+    throw new ApiError(res.status, `HTTP ${res.status} — ${title}: ${message}`);
   }
 
   return parsed as T;

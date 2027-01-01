@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { EvidenceLineDto, ReviewQueueItemDto } from '../types/api';
 import { formatDateTime, shortId } from '../utils/format';
+import { decidedByLabel, unsureReasonLabel } from '../utils/verdictLabels';
 import { CodeViewer } from './CodeViewer';
 
 /** What the TA has picked and typed for an item but not sent yet. */
@@ -60,6 +61,8 @@ export function ReviewItemCard({ item, draft, onDraftChange, onDecide }: ReviewI
     }
   };
 
+  const foundBy = decidedByLabel(item.decidedBy);
+
   return (
     <div className="review-detail">
       <div className="review-detail-body stack-sm">
@@ -75,12 +78,10 @@ export function ReviewItemCard({ item, draft, onDraftChange, onDecide }: ReviewI
             {item.verdict ?? item.reason}
           </span>
           {item.reason === 'sampled_pass' ? <span className="pill">random pass sample</span> : null}
-          {item.decidedBy ? <span className="pill">by: {item.decidedBy}</span> : null}
+          {foundBy ? <span className="pill">checked by {foundBy}</span> : null}
           {item.unsureReason ? (
             <span className="pill pill-unsure" title={item.unsureReason}>
-              {item.unsureReason === 'cost_cap'
-                ? 'unsure: lab cost cap reached, model not called'
-                : `unsure: ${item.unsureReason}`}
+              {unsureReasonLabel(item.unsureReason)}
             </span>
           ) : null}
         </div>
